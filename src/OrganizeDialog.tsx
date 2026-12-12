@@ -1,3 +1,4 @@
+import { ArrowUp, Folder, FolderInput, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
@@ -66,10 +67,10 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
       {kind && <p>{kind === "folder" ? item.path || "Vault root" : item.path}</p>}
       {!kind && (
         <div className="organize-options">
-          {item.directory && <button onClick={() => setKind("folder")}>New folder</button>}
-          <button onClick={() => setKind("rename")}>Rename</button>
-          <button onClick={() => setKind("move")}>Move…</button>
-          <button onClick={() => setKind("trash")}>Move to Trash…</button>
+          {item.directory && <button onClick={() => setKind("folder")}><FolderPlus aria-hidden="true" />New folder</button>}
+          <button onClick={() => setKind("rename")}><Pencil aria-hidden="true" />Rename</button>
+          <button onClick={() => setKind("move")}><FolderInput aria-hidden="true" />Move…</button>
+          <button onClick={() => setKind("trash")}><Trash2 aria-hidden="true" />Move to Trash…</button>
         </div>
       )}
       {(kind === "folder" || kind === "rename") && (
@@ -89,11 +90,11 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
         <>
           <p>Destination · {parent || "Vault root"}</p>
           <div className="organize-options">
-            {parent && <button disabled={busy} onClick={() => setParent(parentOf(parent))}>↑ Parent folder</button>}
+            {parent && <button disabled={busy} onClick={() => setParent(parentOf(parent))}><ArrowUp aria-hidden="true" />Parent folder</button>}
             {folders?.map((folder) => {
               const path = parent ? `${parent}/${folder}` : folder;
               return path !== item.path && (
-                <button key={path} disabled={busy} onClick={() => setParent(path)}>{folder} ›</button>
+                <button key={path} disabled={busy} onClick={() => setParent(path)}><Folder aria-hidden="true" />{folder}</button>
               );
             })}
           </div>

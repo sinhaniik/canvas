@@ -1,3 +1,4 @@
+import { ChevronRight, Ellipsis, FilePlus2, Folder, FolderOpen, FolderPlus, Layers, PencilLine, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -22,7 +23,7 @@ type DirectoryProps = {
 function Actions({ item, tree }: { item: Item; tree: DirectoryProps }) {
   return (
     <button className="item-actions" disabled={tree.busy} title="File actions"
-      aria-label={`Actions for ${item.path}`} onClick={() => tree.onManage(item)}>⋯</button>
+      aria-label={`Actions for ${item.path}`} onClick={() => tree.onManage(item)}><Ellipsis size={16} aria-hidden="true" /></button>
   );
 }
 
@@ -41,8 +42,8 @@ function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
         onClick={() => setExpanded(!expanded)}
         title={name}
       >
-        <span className="vault-chevron" aria-hidden="true" />
-        <span className="vault-icon folder-icon" aria-hidden="true" />
+        <ChevronRight className="vault-chevron" aria-hidden="true" />
+        {expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />}
         <span className="vault-row-name">{name}</span>
       </button>
       <Actions item={{ path: directory, directory: true }} tree={contents} />
@@ -78,7 +79,7 @@ function DirectoryContents(props: DirectoryProps) {
   if (entries.length === 0) {
     return (
       <div className="vault-empty">
-        <span className="vault-icon folder-icon" aria-hidden="true" />
+        <FolderOpen aria-hidden="true" />
         <p>No folders or drawings yet</p>
         {!directory && <p>Create a drawing or add an .excalidraw file to this vault.</p>}
       </div>
@@ -106,7 +107,7 @@ function DirectoryContents(props: DirectoryProps) {
               disabled={busy}
               onClick={() => onOpenDrawing(path)}
             >
-              <span className="vault-icon drawing-icon" aria-hidden="true" />
+              <PencilLine aria-hidden="true" />
               <span className="vault-row-name">{name}</span>
             </button>
             <Actions item={{ path, directory: false }} tree={props} />
@@ -143,18 +144,18 @@ export default function VaultSidebar({ visible, revision, onNewDrawing, organize
     <aside id="vault-sidebar" className="vault-sidebar" aria-label="Vault files" hidden={!visible}>
       <div className="vault-sidebar-header">
         <h2 title={vault}>
-          <span className="vault-icon folder-icon" aria-hidden="true" />
+          <Layers aria-hidden="true" />
           <span className="vault-row-name">{vault.split("/").filter(Boolean).pop() ?? "/"}</span>
         </h2>
         <button type="button" aria-label="New folder" title="New folder" disabled={busy}
           onClick={() => setItem({ path: "", directory: true })}>
-          <span className="vault-icon folder-icon" aria-hidden="true" />
+          <FolderPlus aria-hidden="true" />
         </button>
         <button type="button" aria-label="New drawing" title="New drawing" disabled={busy} onClick={onNewDrawing}>
-          <span aria-hidden="true">+</span>
+          <FilePlus2 aria-hidden="true" />
         </button>
         <button type="button" aria-label="Refresh vault files" title="Refresh vault files" onClick={() => setRefresh((previous) => previous + 1)}>
-          <span aria-hidden="true">↻</span>
+          <RefreshCw aria-hidden="true" />
         </button>
       </div>
       <div className="vault-tree-scroll">

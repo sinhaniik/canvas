@@ -1,14 +1,16 @@
+<img src="public/local-canvas.png" alt="" width="80" />
+
 # Local Canvas
 
 A simple, offline Mac drawing app: Excalidraw's canvas with Obsidian-style local folders. Install it, choose a folder, and draw. Your diagrams belong on your disk, in ordinary files.
 
 ## Current status
 
-All 10 steps are implemented for Intel macOS. The app uses Tauri 2, React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The app currently uses the template application icon.
+All 10 steps are implemented for Intel macOS. The app uses Tauri 2, React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The teal paper-and-pencil icon also appears in the app header.
 
-The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use **Hide Files** to reclaim canvas space, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Click a drawing to open it, or use **New drawing** to create a blank file in the vault root. The last drawing reopens on restart, including embedded images.
+The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use the sidebar button beside **Local Canvas** to hide or show files, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Click a drawing to open it, or use **New drawing** to create a blank file in the vault root. The last drawing reopens on restart, including embedded images.
 
-Use the folder button beside the vault name to create a folder. The **⋯** menu on a folder or drawing offers **Rename**, **Move…**, and **Move to Trash…**. Folders also offer **New folder**. In the move picker, browse to the destination and click **Move here**. Moving a folder to Trash includes its contents.
+Use the folder-plus button beside the vault name to create a folder. The **⋯** menu on a folder or drawing offers **Rename**, **Move…**, and **Move to Trash…**. Folders also offer **New folder**. In the move picker, browse to the destination and click **Move here**. Moving a folder to Trash includes its contents.
 
 Vault drawings autosave after 500 ms idle. Use **Cmd+S** to save immediately. The top bar shows save status. If the drawing changes externally or disappears while its folder remains available, autosave creates a numbered conflict copy beside the original and continues editing that copy. If saving fails, use **Retry Save** after restoring access or export the drawing before quitting. Export untitled canvases to keep them.
 
@@ -194,6 +196,12 @@ In a test vault, the packaged macOS app preserved an externally edited drawing a
 ## Phase 10 verification
 
 The optimized Intel app launched from /Applications while Vite was paused. It reopened the saved vault and drawing, and the sidebar toggled both ways. The drawing checksum stayed unchanged. All four vault tests passed in 20 consecutive parallel runs. The ZIP passed integrity and SHA-256 checks, and its extracted contents matched the release bundle.
+
+## Phase 11 · App and interface icons
+
+The original artwork lives in [app-icon.png](app-icon.png). Tauri generates the desktop icons in `src-tauri/icons/`. To refresh them, run `npm run tauri icon -- app-icon.png` and copy `src-tauri/icons/128x128.png` to `public/local-canvas.png` for the header and favicon.
+
+[Lucide](public/lucide-LICENSE.txt) supplies the vault and file controls. A gold pencil and a highlighted row identify the current drawing. The editor keeps its existing Excalidraw tools. All icons are bundled locally.
 
 ## Validation plan
 

@@ -4,6 +4,7 @@ import {
 import type {
   ExcalidrawImperativeAPI, ExcalidrawInitialDataState, LibraryItems,
 } from "@excalidraw/excalidraw/types";
+import { CircleAlert, CircleCheck, FolderOpen, PanelLeft, Save } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -292,20 +293,23 @@ export default function App() {
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <span className="app-name">Local Canvas</span>
+        <span className="app-name"><img src="/local-canvas.png" alt="" width="28" height="28" />Local Canvas</span>
         {nativeApp && (
           <div className="vault-controls">
             {vault && (
               <button
                 type="button"
+                aria-label={sidebarVisible ? "Hide Files" : "Show Files"}
+                title={sidebarVisible ? "Hide Files" : "Show Files"}
                 aria-expanded={sidebarVisible}
                 aria-controls="vault-sidebar"
                 onClick={() => setSidebarVisible(!sidebarVisible)}
               >
-                {sidebarVisible ? "Hide Files" : "Show Files"}
+                <PanelLeft aria-hidden="true" />
               </button>
             )}
             <button type="button" disabled={vaultBusy || drawingBusy} onClick={openVault}>
+              <FolderOpen aria-hidden="true" />
               {vault ? "Change Vault…" : "Open Vault…"}
             </button>
             <span className="vault-path" title={vault ?? undefined} aria-live="polite">
@@ -314,6 +318,8 @@ export default function App() {
           </div>
         )}
         <span className="save-notice" role="status">
+          {activeDrawing && autosave.status.label === "Saved" && <CircleCheck aria-hidden="true" />}
+          {activeDrawing && autosave.status.error && <CircleAlert aria-hidden="true" />}
           {activeDrawing ? autosave.status.label : nativeApp
             ? "Open or create a vault drawing to autosave."
             : "Export your drawing before closing."}
@@ -361,7 +367,7 @@ export default function App() {
             <MainMenu>
               <MainMenu.DefaultItems.LoadScene />
               {activeDrawing
-                ? <MainMenu.Item onSelect={saveNow.current} shortcut="⌘S">Save drawing</MainMenu.Item>
+                ? <MainMenu.Item icon={<Save size={16} aria-hidden="true" />} onSelect={saveNow.current} shortcut="⌘S">Save drawing</MainMenu.Item>
                 : <MainMenu.DefaultItems.SaveToActiveFile />}
               <MainMenu.DefaultItems.Export />
               <MainMenu.DefaultItems.SaveAsImage />
