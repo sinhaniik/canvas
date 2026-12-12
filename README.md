@@ -4,7 +4,7 @@ A simple, offline Mac drawing app: Excalidraw's canvas with Obsidian-style local
 
 ## Current status
 
-Steps 1–9 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The app currently uses the template application icon.
+All 10 steps are implemented for Intel macOS. The app uses Tauri 2, React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The app currently uses the template application icon.
 
 The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use **Hide Files** to reclaim canvas space, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Click a drawing to open it, or use **New drawing** to create a blank file in the vault root. The last drawing reopens on restart, including embedded images.
 
@@ -74,7 +74,7 @@ My Drawings/
 | 9 | Handle failures and export | Errors preserve drawings; conflicts produce copies; PNG/SVG export works. |
 | 10 | Test and package | Intel .app runs from Applications without development services. |
 
-Build these sequentially, keeping a working checkpoint after each task. Steps 1–9 are implemented. Step 10 covers final testing and packaging.
+The Intel macOS release is available for local use. See the verification notes below for test coverage.
 
 ## Offline editor implementation
 
@@ -125,7 +125,19 @@ Type-check and build the frontend:
 npm run build
 ```
 
-Build a local Mac application:
+### Package for Intel macOS
+
+On an Intel Mac, run the vault tests, build the production app, check the offline assets, and create a verified ZIP with one command.
+
+```sh
+npm run package:mac
+```
+
+The command checks the app's property list, executable and Intel architecture, then tests the ZIP. Each run writes a separate archive and SHA-256 checksum under `src-tauri/target/release/bundle/archive.*/`. To verify a copy, run `shasum -a 256 -c *.zip.sha256` from that archive's folder.
+
+For local use, copy **Local Canvas.app** to **Applications** and open it there. Keep any earlier build under a different name. No terminal or development server is needed. The local build is not signed with a Developer ID or notarized for distribution.
+
+To run just the vault tests, use `npm run test:vault`. To build only the app, use the following command.
 
 ```sh
 npm run tauri build -- --bundles app
@@ -179,6 +191,10 @@ The packaged app saved edits after idle, on **Cmd+S**, and before changing drawi
 
 In a test vault, the packaged macOS app preserved an externally edited drawing and an existing conflict copy. It saved new edits to a second conflict copy and reopened that copy after restart. Opening a malformed drawing left the active canvas intact. PNG and SVG exports retained the embedded image. Rust tests also covered recovery when the original file was missing.
 
+## Phase 10 verification
+
+The optimized Intel app launched from /Applications while Vite was paused. It reopened the saved vault and drawing, and the sidebar toggled both ways. The drawing checksum stayed unchanged. All four vault tests passed in 20 consecutive parallel runs. The ZIP passed integrity and SHA-256 checks, and its extracted contents matched the release bundle.
+
 ## Validation plan
 
 Step 1: TypeScript/frontend build, Rust compilation, packaged app launch, and visual inspection of the welcome screen.
@@ -193,4 +209,4 @@ Later steps: offline tools/fonts/shortcuts; image paste and export; standard Exc
 
 ## Handoff
 
-Phase 9 adds recovery and conflict copies. Step 10 covers final testing and packaging.
+Version 0.1.0 is packaged for local Intel Mac use. Developer ID signing and notarization remain outside this release.

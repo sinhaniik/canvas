@@ -11,7 +11,9 @@
     "prepare:assets": "node scripts/prepare-assets.mjs",
     "predev": "npm run prepare:assets",
     "prebuild": "npm run prepare:assets",
-    "check:offline": "node scripts/check-offline.mjs"
+    "check:offline": "node scripts/check-offline.mjs",
+    "test:vault": "\"$HOME/.cargo/bin/cargo\" test --locked --manifest-path src-tauri/Cargo.toml --lib",
+    "package:mac": "npm run test:vault && npm run tauri build -- --bundles app && npm run check:offline && sh scripts/archive-mac.sh"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",

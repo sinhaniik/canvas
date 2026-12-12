@@ -516,10 +516,63 @@ mod tests {
     }
 
     fn fixture() -> io::Result<Fixture> {
+        static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
         let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("localcanvas-vault-{unique}"));
+        let directory = std::env::temp_dir().join(format!(
+            "localcanvas-vault-{}-{unique}-{id}", std::process::id()
+        ));
         fs::create_dir(&directory)?;
         Ok(Fixture(directory))
+    }
+
+    #[test]
+    fn creates_and_reopens_drawings_without_overwriting_existing_files() -> io::Result<()> {
+        let fixture = fixture()?;
+        let root = Dir::open_ambient_dir(&fixture.0, ambient_authority())?;
+        for invalid in ["", "  ", ".", "..", ".excalidraw", "../Board", "Nested/Board"] {
+            assert!(create_drawing_file(&root, invalid).is_err());
+        }
+        let name = create_drawing_file(&root, "  My Board  ").unwrap();
+        assert_eq!(name, "My Board.excalidraw");
+        let path = Path::new(&name);
+        let original = open_drawing_file(&root, path).unwrap();
+        validate_scene(&original).unwrap();
+        let edits = r#"{"type":"excalidraw","elements":[],"appState":{"gridSize":40}}"#;
+        let saved = save_drawing_file(&root, path, &content_revision(&original), edits).unwrap();
+        assert!(saved.conflict.is_none());
+        assert_eq!(saved.revision, content_revision(edits));
+        assert!(create_drawing_file(&root, "My Board").is_err());
+        assert!(create_drawing_file(&root, &name).is_err());
+        assert_eq!(open_drawing_file(&root, path).unwrap(), edits);
+        assert_eq!(root.entries()?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_saves_leave_the_original_available_for_retry() -> io::Result<()> {
+        let fixture = fixture()?;
+        let root = Dir::open_ambient_dir(&fixture.0, ambient_authority())?;
+        let path = Path::new("Board.excalidraw");
+        root.write(path, EMPTY_DRAWING)?;
+        let revision = content_revision(EMPTY_DRAWING);
+        for invalid in ["broken", "{}", r#"{"type":"excalidraw","elements":null}"#] {
+            assert!(save_drawing_file(&root, path, &revision, invalid).is_err());
+        }
+        let original = root.metadata(path)?.permissions();
+        let mut locked = original.clone();
+        locked.set_readonly(true);
+        root.set_permissions(path, locked)?;
+        let edits = format!("{EMPTY_DRAWING}\n");
+        let error = save_drawing_file(&root, path, &revision, &edits).err().unwrap();
+        assert!(error.contains("read-only"));
+        assert_eq!(root.read_to_string(path)?, EMPTY_DRAWING);
+        assert_eq!(root.entries()?.count(), 1);
+        root.set_permissions(path, original)?;
+        let retry = save_drawing_file(&root, path, &revision, &edits).unwrap();
+        assert!(retry.conflict.is_none());
+        assert_eq!(root.read_to_string(path)?, edits);
+        Ok(())
     }
 
     #[test]
