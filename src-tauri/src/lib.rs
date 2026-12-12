@@ -5,7 +5,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             vault::restore_vault,
-            vault::choose_vault
+            vault::choose_vault,
+            vault::list_vault_directory
         ])
         .run(tauri::generate_context!())
         .expect("error while running Local Canvas");

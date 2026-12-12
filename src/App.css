@@ -40,12 +40,126 @@ html, body, #root { height: 100%; }
   overflow-wrap: anywhere;
 }
 .save-notice { color: #62605c; }
-.editor { flex: 1; min-height: 0; }
+.workspace-content { display: flex; flex: 1; min-height: 0; }
+.editor { flex: 1; min-width: 0; }
+.vault-sidebar {
+  --tree-bg: #eeeee7;
+  --tree-border: #d9dbd1;
+  --tree-muted: #5b655e;
+  --tree-accent: #356d5a;
+  --tree-hover: #dfe8df;
+  --tree-error: #a32121;
+  display: flex;
+  flex: 0 0 clamp(168px, 22vw, 264px);
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--tree-border);
+  background: var(--tree-bg);
+  font-size: 13px;
+}
+.vault-sidebar[hidden] { display: none; }
+.vault-sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 39px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--tree-border);
+}
+.vault-sidebar-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--tree-accent);
+  font-size: 13px;
+  font-weight: 650;
+}
+.vault-sidebar-header button,
+.vault-folder {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.vault-sidebar-header button { width: 28px; height: 28px; font-size: 18px; }
+.vault-sidebar-header button:hover, .vault-folder:hover { background: var(--tree-hover); }
+.vault-sidebar :focus-visible { outline: 2px solid var(--tree-accent); outline-offset: -2px; }
+.vault-tree-scroll { min-height: 0; overflow: auto; padding: 5px 6px; }
+.vault-tree { list-style: none; padding: 0; margin: 0; }
+.vault-tree .vault-tree {
+  margin-left: 11px;
+  padding-left: 5px;
+  border-left: 1px solid var(--tree-border);
+}
+.vault-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 56px;
+  min-height: 25px;
+  padding: 2px 7px;
+  text-align: left;
+}
+.vault-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-folder[aria-expanded="true"] { color: var(--tree-accent); }
+.vault-chevron {
+  flex: 0 0 5px;
+  height: 5px;
+  margin-right: 1px;
+  border-top: 1px solid var(--tree-muted);
+  border-right: 1px solid var(--tree-muted);
+  transform: rotate(45deg);
+}
+.vault-folder[aria-expanded="true"] .vault-chevron { transform: translateY(-1px) rotate(135deg); }
+.vault-icon { position: relative; display: inline-block; flex: none; color: var(--tree-muted); }
+.folder-icon { width: 12px; height: 9px; margin-top: 2px; border: 1px solid; border-radius: 2px; }
+.folder-icon::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 5px;
+  height: 3px;
+  border: 1px solid;
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+}
+.vault-sidebar-header .folder-icon,
+.vault-folder[aria-expanded="true"] .folder-icon { color: var(--tree-accent); }
+.vault-drawing { padding-left: 20px; }
+.drawing-icon { width: 10px; height: 12px; margin: 0 1px; border: 1px solid; border-radius: 2px; }
+.drawing-icon::before {
+  content: "";
+  position: absolute;
+  inset: 4px 2px 3px;
+  border: 1px solid var(--tree-accent);
+  transform: rotate(-18deg);
+}
+.vault-tree-status, .vault-empty { margin: 8px 6px; color: var(--tree-muted); overflow-wrap: anywhere; }
+.vault-tree-status[role="alert"] { color: var(--tree-error); }
+.vault-empty { padding: 7px 4px; }
+.vault-empty p { margin: 6px 0 0; line-height: 1.45; }
+.vault-empty p:first-of-type { color: var(--tree-accent); font-weight: 600; }
+
 @media (prefers-color-scheme: dark) {
   :root { color: #ecebe8; background: #202020; }
   .workspace-header { border-color: #3b3b3b; }
   .save-notice { color: #bbb9b4; }
   .vault-error { color: #ff9a9a; }
+  .vault-sidebar {
+    --tree-bg: #232a28;
+    --tree-border: #3a4943;
+    --tree-muted: #aebcb5;
+    --tree-accent: #a6d1bb;
+    --tree-hover: #313f39;
+    --tree-error: #ff9a9a;
+  }
 }
 
 /* Excalidraw 0.18.1 has no props for these individual controls.

@@ -1,6 +1,7 @@
 import { Excalidraw, MainMenu, WelcomeScreen } from "@excalidraw/excalidraw";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import VaultSidebar from "./VaultSidebar";
 import "@excalidraw/excalidraw/index.css";
 import "./App.css";
 
@@ -17,6 +18,7 @@ export default function App() {
   const [vault, setVault] = useState<string | null>(null);
   const [vaultBusy, setVaultBusy] = useState(nativeApp);
   const [vaultError, setVaultError] = useState("");
+  const [sidebarVisible, setSidebarVisible] = useState(true);
 
   useEffect(() => {
     if (!nativeApp) return;
@@ -51,6 +53,16 @@ export default function App() {
         <span className="app-name">Local Canvas</span>
         {nativeApp && (
           <div className="vault-controls">
+            {vault && (
+              <button
+                type="button"
+                aria-expanded={sidebarVisible}
+                aria-controls="vault-sidebar"
+                onClick={() => setSidebarVisible(!sidebarVisible)}
+              >
+                {sidebarVisible ? "Hide Files" : "Show Files"}
+              </button>
+            )}
             <button type="button" disabled={vaultBusy} onClick={openVault}>
               {vault ? "Change Vault…" : "Open Vault…"}
             </button>
@@ -64,30 +76,33 @@ export default function App() {
         </span>
       </header>
       {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
-      <section className="editor" aria-label="Drawing canvas">
-        <Excalidraw
-          initialData={initialData}
-          aiEnabled={false}
-          validateEmbeddable={false}
-          showDeprecatedFonts
-          UIOptions={{ canvasActions: { export: { saveFileToDisk: true } } }}
-        >
-          <MainMenu>
-            <MainMenu.DefaultItems.LoadScene />
-            <MainMenu.DefaultItems.SaveToActiveFile />
-            <MainMenu.DefaultItems.Export />
-            <MainMenu.DefaultItems.SaveAsImage />
-            <MainMenu.Separator />
-            <MainMenu.DefaultItems.SearchMenu />
-            <MainMenu.DefaultItems.Help />
-            <MainMenu.DefaultItems.ClearCanvas />
-            <MainMenu.Separator />
-            <MainMenu.DefaultItems.ToggleTheme />
-            <MainMenu.DefaultItems.ChangeCanvasBackground />
-          </MainMenu>
-          <WelcomeScreen><></></WelcomeScreen>
-        </Excalidraw>
-      </section>
+      <div className="workspace-content">
+        {vault && <VaultSidebar key={vault} vault={vault} visible={sidebarVisible} />}
+        <section className="editor" aria-label="Drawing canvas">
+          <Excalidraw
+            initialData={initialData}
+            aiEnabled={false}
+            validateEmbeddable={false}
+            showDeprecatedFonts
+            UIOptions={{ canvasActions: { export: { saveFileToDisk: true } } }}
+          >
+            <MainMenu>
+              <MainMenu.DefaultItems.LoadScene />
+              <MainMenu.DefaultItems.SaveToActiveFile />
+              <MainMenu.DefaultItems.Export />
+              <MainMenu.DefaultItems.SaveAsImage />
+              <MainMenu.Separator />
+              <MainMenu.DefaultItems.SearchMenu />
+              <MainMenu.DefaultItems.Help />
+              <MainMenu.DefaultItems.ClearCanvas />
+              <MainMenu.Separator />
+              <MainMenu.DefaultItems.ToggleTheme />
+              <MainMenu.DefaultItems.ChangeCanvasBackground />
+            </MainMenu>
+            <WelcomeScreen><></></WelcomeScreen>
+          </Excalidraw>
+        </section>
+      </div>
     </main>
   );
 }
