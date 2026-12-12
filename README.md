@@ -4,7 +4,7 @@ A simple, offline Mac drawing app: Excalidraw's canvas with Obsidian-style local
 
 ## Current status
 
-Steps 1–3 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor fills the window, provides drawing tools and shortcuts (including legacy fonts), and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Vault management and autosave are not implemented. Export drawings before closing or reloading. The app currently uses the template application icon.
+Steps 1–4 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor fills the window, provides drawing tools and shortcuts (including legacy fonts), and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. Drawing storage and autosave are still planned. Export drawings before closing or reloading. The app currently uses the template application icon.
 
 Phase 3 frontend/native builds and offline asset checks passed. Native interaction checks confirmed rectangle drawing, undo/redo, text rendering (Excalifont and Virgil), local PNG insertion, local library shape creation, shortcut help, and PNG/SVG exports. The cleaned main/tools menus were inspected. The exported PNG was visually checked; the SVG contains embedded font data.
 
@@ -38,7 +38,7 @@ flowchart TD
     assets[Bundled fonts and editor assets] --> editor
 ```
 
-The current shell has no custom filesystem commands or filesystem permissions. Future bridge operations: choose vault, list directories, read/write drawings, create folders, rename/move, and trash. Reject traversal and symlinks escaping the selected vault.
+The Rust bridge opens the native folder picker, validates that the folder is readable, and remembers the path in the app configuration directory. Future bridge operations include listing directories, reading and writing drawings, creating folders, moving files, and using macOS Trash. These operations will reject traversal and symlinks escaping the selected vault.
 
 Example vault:
 
@@ -66,7 +66,7 @@ My Drawings/
 | 9 | Handle failures and export | Errors preserve drawings; conflicts produce copies; PNG/SVG export works. |
 | 10 | Test and package | Intel .app runs from Applications without development services. |
 
-Build these sequentially, keeping a working checkpoint after each task. Steps 1–3 are implemented; the next feature is step 4 (local vault selection).
+Build these sequentially, keeping a working checkpoint after each task. Steps 1–4 are implemented. Step 5 adds the folder sidebar.
 
 ## Offline editor implementation
 
@@ -151,6 +151,10 @@ The December 9 installation audit reported 12 dependency findings (2 low, 1 mode
 - Full network-disconnected runtime validation is not confirmed. A temporary `sandbox-exec` profile correctly denied sockets (`EPERM`), but launching WebKit under that additional OS sandbox crashed with `SIGTRAP` in `WebKit::AuxiliaryProcessProxy::protectedConnection`. Interactive checks therefore used the normal packaged app with its local-only CSP. No system network settings were changed.
 - Upstream limitation: Excalidraw 0.18.1 cannot add images to its reusable shape library; images work on the canvas. Local shape-library items are session-only until exported.
 
+## Phase 4 verification
+
+Phase 4 checks passed for the frontend build, offline assets, and native debug bundle. Packaged app checks covered first launch, folder selection with spaces in the path, cancelling a vault change, restart restoration, and recovery by selecting another folder after the saved folder was renamed.
+
 ## Validation plan
 
 Step 1: TypeScript/frontend build, Rust compilation, packaged app launch, and visual inspection of the welcome screen.
@@ -165,4 +169,4 @@ Later steps: offline tools/fonts/shortcuts; image paste and export; standard Exc
 
 ## Handoff
 
-Phase 3 implementation and the checks listed above are complete, with the network-disconnected test limitation recorded explicitly. Next feature: step 4, selecting and remembering a local vault. Steps 4–10 remain unfinished. Autosave is still planned for step 7.
+Phase 4 adds local vault selection and restoration. Step 5 adds the folder sidebar. Autosave is planned for step 7.

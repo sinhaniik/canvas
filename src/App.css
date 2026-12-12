@@ -23,12 +23,29 @@ html, body, #root { height: 100%; }
   font-size: 12px;
 }
 .app-name { font-weight: 600; }
+.vault-controls {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vault-controls button { font: inherit; white-space: nowrap; }
+.vault-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-error {
+  margin: 0;
+  padding: 8px 16px;
+  color: #a32121;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .save-notice { color: #62605c; }
 .editor { flex: 1; min-height: 0; }
 @media (prefers-color-scheme: dark) {
   :root { color: #ecebe8; background: #202020; }
   .workspace-header { border-color: #3b3b3b; }
   .save-notice { color: #bbb9b4; }
+  .vault-error { color: #ff9a9a; }
 }
 
 /* Excalidraw 0.18.1 has no props for these individual controls.
