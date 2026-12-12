@@ -1845,8 +1845,10 @@ name = "local-canvas"
 version = "0.1.0"
 dependencies = [
  "cap-std",
+ "hex",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

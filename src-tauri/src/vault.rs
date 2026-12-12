@@ -2,15 +2,18 @@ use std::{
     fs, io,
     io::Write,
     path::{Component, Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, atomic::{AtomicU64, Ordering}},
 };
 
 use cap_std::{ambient_authority, fs::{Dir, OpenOptions}};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 static SETTINGS_WRITE: Mutex<()> = Mutex::new(());
+static DRAWING_WRITE: Mutex<()> = Mutex::new(());
+static SAVE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 fn settings_path(app: &AppHandle, filename: &str) -> Result<PathBuf, String> {
     app.path()
@@ -214,16 +217,112 @@ fn create_drawing_file(root: &Dir, name: &str) -> Result<String, String> {
     Ok(path)
 }
 
-#[tauri::command]
-pub async fn read_drawing(app: AppHandle, vault: String, path: PathBuf) -> Result<String, String> {
-    let root = open_drawing_vault(&app, &vault)?;
-    open_drawing_file(&root, &path)
-        .map_err(|error| format!("Could not open “{}”: {error}", path.display()))
+fn content_revision(contents: &str) -> String {
+    hex::encode(Sha256::digest(contents.as_bytes()))
+}
+
+#[derive(Serialize)]
+pub struct DrawingFile {
+    contents: String,
+    revision: String,
 }
 
 #[tauri::command]
-pub async fn create_drawing(app: AppHandle, vault: String, name: String) -> Result<String, String> {
-    create_drawing_file(&open_drawing_vault(&app, &vault)?, &name)
+pub async fn read_drawing(app: AppHandle, vault: String, path: PathBuf) -> Result<DrawingFile, String> {
+    let root = open_drawing_vault(&app, &vault)?;
+    let contents = open_drawing_file(&root, &path)
+        .map_err(|error| format!("Could not open “{}”: {error}", path.display()))?;
+    Ok(DrawingFile { revision: content_revision(&contents), contents })
+}
+
+#[derive(Serialize)]
+pub struct CreatedDrawing {
+    path: String,
+    revision: String,
+}
+
+#[tauri::command]
+pub async fn create_drawing(app: AppHandle, vault: String, name: String) -> Result<CreatedDrawing, String> {
+    let path = create_drawing_file(&open_drawing_vault(&app, &vault)?, &name)?;
+    Ok(CreatedDrawing { path, revision: content_revision(EMPTY_DRAWING) })
+}
+
+fn validate_scene(contents: &str) -> Result<(), String> {
+    let data: serde_json::Value = serde_json::from_str(contents)
+        .map_err(|error| format!("Invalid drawing JSON: {error}"))?;
+    if data["type"] != "excalidraw" || !data["elements"].is_array() {
+        return Err("The file does not contain an Excalidraw drawing.".into());
+    }
+    Ok(())
+}
+
+fn save_drawing_file(
+    root: &Dir,
+    path: &Path,
+    expected_revision: &str,
+    contents: &str,
+) -> Result<String, String> {
+    validate_drawing(path)?;
+    validate_scene(contents)?;
+    let name = path.file_name().ok_or("The drawing has no filename.")?;
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let directory = match parent {
+        Some(parent) => root.open_dir(parent),
+        None => root.try_clone(),
+    }
+    .map_err(|error| format!("Could not open the drawing folder: {error}"))?;
+    let current_revision = || -> Result<String, String> {
+        open_drawing_file(&directory, Path::new(name))
+            .map(|current| content_revision(&current))
+            .map_err(|error| format!("Could not verify the drawing on disk: {error}"))
+    };
+    let conflict = "The drawing changed on disk. Export your edits to a separate file.";
+    if current_revision()? != expected_revision {
+        return Err(conflict.into());
+    }
+    let revision = content_revision(contents);
+    if revision == expected_revision {
+        return Ok(revision);
+    }
+    let permissions = directory.symlink_metadata(name)
+        .map_err(|error| format!("Could not read drawing permissions: {error}"))?
+        .permissions();
+    if permissions.readonly() {
+        return Err("The drawing is read-only.".into());
+    }
+
+    let sequence = SAVE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temporary = format!(".local-canvas-save-{}-{sequence}.tmp", std::process::id());
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = directory.open_with(&temporary, &options)
+        .map_err(|error| format!("Could not start an atomic save: {error}"))?;
+    let recovery = |error: &dyn std::fmt::Display| {
+        format!("{error} A temporary file was retained as “{temporary}”.")
+    };
+    file.set_permissions(permissions)
+        .and_then(|_| file.write_all(contents.as_bytes()))
+        .and_then(|_| file.sync_all())
+        .map_err(|error| recovery(&error))?;
+    drop(file);
+    if current_revision().map_err(|error| recovery(&error))? != expected_revision {
+        return Err(recovery(&conflict));
+    }
+    directory.rename(&temporary, &directory, name).map_err(|error| recovery(&error))?;
+    Ok(revision)
+}
+
+#[tauri::command]
+pub async fn save_drawing(
+    app: AppHandle,
+    vault: String,
+    path: PathBuf,
+    expected_revision: String,
+    contents: String,
+) -> Result<String, String> {
+    let _write = DRAWING_WRITE.lock().map_err(|_| "Could not lock drawing saves.")?;
+    let root = open_drawing_vault(&app, &vault)?;
+    save_drawing_file(&root, &path, &expected_revision, &contents)
 }
 
 fn open_drawing_vault(app: &AppHandle, vault: &str) -> Result<Dir, String> {

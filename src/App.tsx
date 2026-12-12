@@ -5,8 +5,10 @@ import type {
   ExcalidrawImperativeAPI, ExcalidrawInitialDataState, LibraryItems,
 } from "@excalidraw/excalidraw/types";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import VaultSidebar from "./VaultSidebar";
+import { useAutosave } from "./useAutosave";
 import "@excalidraw/excalidraw/index.css";
 import "./App.css";
 
@@ -21,16 +23,20 @@ const initialData = {
 type Drawing = {
   vault: string;
   path: string;
+  revision: string;
   data: ExcalidrawInitialDataState;
 };
 
 async function readDrawing(vault: string, path: string): Promise<Drawing> {
-  const contents = await invoke<string>("read_drawing", { vault, path });
+  const { contents, revision } = await invoke<{ contents: string; revision: string }>(
+    "read_drawing", { vault, path },
+  );
   try {
     const data = await loadFromBlob(new Blob([contents], { type: "application/json" }), null, null);
     return {
       vault,
       path,
+      revision,
       data: {
         ...data,
         appState: { ...data.appState, theme: initialData.appState.theme },
@@ -53,6 +59,7 @@ export default function App() {
   const [drawingError, setDrawingError] = useState("");
   const [createError, setCreateError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [discardIntent, setDiscardIntent] = useState<"switch" | "quit" | "failed-quit">("switch");
   const editor = useRef<ExcalidrawImperativeAPI | null>(null);
   const baseline = useRef(hashElementsVersion([]));
   const library = useRef<LibraryItems>([]);
@@ -60,6 +67,11 @@ export default function App() {
   const switchDrawingDialog = useRef<HTMLDialogElement>(null);
   const resolveSwitch = useRef<((allow: boolean) => void) | null>(null);
   const activeDrawing = drawing?.vault === vault ? drawing?.path ?? null : null;
+  const autosave = useAutosave(editor);
+  const quitInProgress = useRef(false);
+  const requestQuit = useRef<() => void>(() => {});
+  const saveNow = useRef<() => void>(() => {});
+  const hasActiveDrawing = useRef(false);
 
   useEffect(() => {
     if (!nativeApp) return;
@@ -75,6 +87,8 @@ export default function App() {
           const restored = await readDrawing(path, last);
           if (active) {
             baseline.current = hashElementsVersion(getNonDeletedElements(restored.data.elements ?? []));
+            editor.current = null;
+            autosave.activate(restored, restored.data);
             setDrawing(restored);
           }
         } catch (error) {
@@ -90,8 +104,15 @@ export default function App() {
   async function openVault() {
     setVaultBusy(true);
     try {
+      if (activeDrawing && !await autosave.flush()) return;
       const path = await invoke<string | null>("choose_vault");
       if (path !== null) {
+        if (path !== vault && activeDrawing) {
+          autosave.activate(null);
+          baseline.current = hashElementsVersion([]);
+          editor.current = null;
+          setDrawing(null);
+        }
         setVault(path);
         setVaultError("");
         setDrawingError("");
@@ -103,14 +124,20 @@ export default function App() {
     }
   }
 
+  async function confirmDiscard(intent: typeof discardIntent) {
+    const dialog = switchDrawingDialog.current;
+    if (!dialog || dialog.open) return false;
+    setDiscardIntent(intent);
+    dialog.showModal();
+    return new Promise<boolean>((resolve) => { resolveSwitch.current = resolve; });
+  }
+
   async function canSwitchDrawing() {
+    if (activeDrawing) return autosave.flush();
     const api = editor.current;
     if (api?.getAppState().isLoading) return false;
     if (!api || hashElementsVersion(api.getSceneElements()) === baseline.current) return true;
-    const dialog = switchDrawingDialog.current;
-    if (!dialog || dialog.open) return false;
-    dialog.showModal();
-    return new Promise<boolean>((resolve) => { resolveSwitch.current = resolve; });
+    return confirmDiscard("switch");
   }
 
   function finishSwitch(allow: boolean) {
@@ -122,6 +149,8 @@ export default function App() {
   function showDrawing(next: Drawing) {
     const theme = editor.current?.getAppState().theme ?? initialData.appState.theme;
     baseline.current = hashElementsVersion(getNonDeletedElements(next.data.elements ?? []));
+    editor.current = null;
+    autosave.activate(next, next.data);
     setDrawing({
       ...next,
       data: { ...next.data, appState: { ...next.data.appState, theme }, libraryItems: library.current },
@@ -167,8 +196,8 @@ export default function App() {
     setDrawingBusy(true);
     setCreateError("");
     try {
-      const path = await invoke<string>("create_drawing", { vault, name });
-      const next = { vault, path, data: { elements: [], files: {} } };
+      const created = await invoke<{ path: string; revision: string }>("create_drawing", { vault, name });
+      const next = { vault, ...created, data: { elements: [], files: {} } };
       showDrawing(next);
       setDrawingError("");
       setRevision((previous) => previous + 1);
@@ -180,6 +209,46 @@ export default function App() {
       setDrawingBusy(false);
     }
   }
+
+  async function quit() {
+    if (quitInProgress.current || drawingBusy || vaultBusy || newDrawingDialog.current?.open) return;
+    quitInProgress.current = true;
+    try {
+      if (activeDrawing) {
+        if (!await autosave.flush() && !await confirmDiscard("failed-quit")) return;
+      } else if (editor.current && hashElementsVersion(editor.current.getSceneElements()) !== baseline.current) {
+        if (!await confirmDiscard("quit")) return;
+      }
+      await invoke("finish_quit");
+    } catch (error) {
+      setDrawingError(String(error));
+    } finally {
+      quitInProgress.current = false;
+    }
+  }
+
+  requestQuit.current = () => { void quit(); };
+  hasActiveDrawing.current = Boolean(activeDrawing);
+  saveNow.current = () => { if (activeDrawing && !drawingBusy && !vaultBusy) void autosave.flush(); };
+
+  useEffect(() => {
+    if (!nativeApp) return;
+    const subscription = listen("request-safe-quit", () => requestQuit.current());
+    const keydown = (event: KeyboardEvent) => {
+      if (event.code !== "KeyS" || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, dialog"))) return;
+      if (!hasActiveDrawing.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      saveNow.current();
+    };
+    window.addEventListener("keydown", keydown, true);
+    void subscription.catch((error: unknown) => { setDrawingError(String(error)); });
+    return () => {
+      window.removeEventListener("keydown", keydown, true);
+      void subscription.then((stop) => stop(), () => {});
+    };
+  }, [nativeApp]);
 
   return (
     <main className="workspace">
@@ -205,12 +274,19 @@ export default function App() {
             </span>
           </div>
         )}
-        <span className="save-notice">
-          Autosave is not available yet. Export your drawing before closing.
+        <span className="save-notice" role="status">
+          {activeDrawing ? autosave.status.label : nativeApp
+            ? "Open or create a vault drawing to autosave."
+            : "Export your drawing before closing."}
         </span>
       </header>
       {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
       {drawingError && <p className="vault-error" role="alert">{drawingError}</p>}
+      {autosave.status.error && (
+        <p className="vault-error" role="alert">
+          {autosave.status.error} <button type="button" onClick={saveNow.current}>Retry Save</button>
+        </p>
+      )}
       <div className="workspace-content">
         {vault && (
           <VaultSidebar
@@ -224,11 +300,12 @@ export default function App() {
             onNewDrawing={showNewDrawingDialog}
           />
         )}
-        <section className="editor" aria-label="Drawing canvas">
+        <section className="editor" aria-label="Drawing canvas" inert={vaultBusy || drawingBusy}>
           <Excalidraw
             key={drawing ? JSON.stringify([drawing.vault, drawing.path]) : "untitled"}
             initialData={drawing?.data ?? initialData}
             excalidrawAPI={(api) => { editor.current = api; }}
+            onChange={(elements, state, files) => autosave.observe(drawing, elements, state, files)}
             onLibraryChange={(items) => { library.current = items; }}
             aiEnabled={false}
             validateEmbeddable={false}
@@ -237,7 +314,9 @@ export default function App() {
           >
             <MainMenu>
               <MainMenu.DefaultItems.LoadScene />
-              <MainMenu.DefaultItems.SaveToActiveFile />
+              {activeDrawing
+                ? <MainMenu.Item onSelect={saveNow.current} shortcut="⌘S">Save drawing</MainMenu.Item>
+                : <MainMenu.DefaultItems.SaveToActiveFile />}
               <MainMenu.DefaultItems.Export />
               <MainMenu.DefaultItems.SaveAsImage />
               <MainMenu.Separator />
@@ -274,11 +353,13 @@ export default function App() {
         aria-labelledby="switch-drawing-title"
         onCancel={(event) => { event.preventDefault(); finishSwitch(false); }}
       >
-        <h2 id="switch-drawing-title">Switch drawings?</h2>
-        <p>Export your current edits first if you want to keep them.</p>
+        <h2 id="switch-drawing-title">{discardIntent === "switch" ? "Switch drawings?" : "Quit Local Canvas?"}</h2>
+        <p>{discardIntent === "failed-quit" ? "The drawing could not be saved. Keep editing to retry or export your edits." : "Export your current edits first if you want to keep them."}</p>
         <div className="drawing-dialog-actions">
           <button type="button" autoFocus onClick={() => finishSwitch(false)}>Keep editing</button>
-          <button type="button" onClick={() => finishSwitch(true)}>Switch drawing</button>
+          <button type="button" onClick={() => finishSwitch(true)}>
+            {discardIntent === "switch" ? "Switch drawing" : "Quit without saving"}
+          </button>
         </div>
       </dialog>
     </main>
