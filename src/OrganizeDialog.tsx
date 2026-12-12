@@ -63,8 +63,13 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
   return (
     <dialog ref={dialog} className="drawing-dialog organize" aria-labelledby="organize-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
-      <h2 id="organize-title">{kind ? labels[kind] : name}</h2>
-      {kind && <p>{kind === "folder" ? item.path || "Vault root" : item.path}</p>}
+      <header>
+        <h2 id="organize-title">
+          {kind === "folder" && <FolderPlus aria-hidden="true" />}
+          {kind ? labels[kind] : name}
+        </h2>
+        {kind && <p>{kind === "folder" ? item.path || "Vault root" : item.path}</p>}
+      </header>
       {!kind && (
         <div className="organize-options">
           {item.directory && <button onClick={() => setKind("folder")}><FolderPlus aria-hidden="true" />New folder</button>}
@@ -74,16 +79,16 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
         </div>
       )}
       {(kind === "folder" || kind === "rename") && (
-        <form onSubmit={(event) => {
+        <form id="organize-name" onSubmit={(event) => {
           event.preventDefault();
           const value = String(new FormData(event.currentTarget).get("name"));
           void submit(kind === "folder"
             ? { kind, parent: item.path, name: value }
             : { kind, name: value });
         }}>
-          <input name="name" aria-label="Name" autoFocus required disabled={busy}
+          <input name="name" aria-label={kind === "folder" ? "Folder name" : "Name"}
+            placeholder={kind === "folder" ? "Folder name" : "Name"} autoFocus required disabled={busy}
             defaultValue={kind === "rename" ? name : ""} onFocus={(event) => event.target.select()} />
-          <button disabled={busy}>{kind === "folder" ? "Create" : "Rename"}</button>
         </form>
       )}
       {kind === "move" && (
@@ -98,18 +103,25 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
               );
             })}
           </div>
-          <button disabled={busy || !folders || parent === parentOf(item.path)}
-            onClick={() => void submit({ kind, parent })}>Move here</button>
         </>
       )}
       {kind === "trash" && (
-        <>
-          <p>{item.directory ? "Move this folder and all its contents to macOS Trash?" : "Move this drawing to macOS Trash?"}</p>
-          <button disabled={busy} onClick={() => void submit({ kind })}>Move to Trash</button>
-        </>
+        <p>{item.directory ? "Move this folder and all its contents to macOS Trash?" : "Move this drawing to macOS Trash?"}</p>
       )}
       {error && <p role="alert" className="vault-error">{error}</p>}
-      <button disabled={busy} onClick={close}>Cancel</button>
+      <div className="drawing-dialog-actions">
+        <button type="button" disabled={busy} onClick={close}>Cancel</button>
+        {(kind === "folder" || kind === "rename") && (
+          <button type="submit" form="organize-name" disabled={busy}>{kind === "folder" ? "Create" : "Rename"}</button>
+        )}
+        {kind === "move" && (
+          <button className="primary" disabled={busy || !folders || parent === parentOf(item.path)}
+            onClick={() => void submit({ kind, parent })}>Move here</button>
+        )}
+        {kind === "trash" && (
+          <button className="destructive" disabled={busy} onClick={() => void submit({ kind })}>Move to Trash</button>
+        )}
+      </div>
     </dialog>
   );
 }

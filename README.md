@@ -197,7 +197,19 @@ In a test vault, the packaged macOS app preserved an externally edited drawing a
 
 The optimized Intel app launched from /Applications while Vite was paused. It reopened the saved vault and drawing, and the sidebar toggled both ways. The drawing checksum stayed unchanged. All four vault tests passed in 20 consecutive parallel runs. The ZIP passed integrity and SHA-256 checks, and its extracted contents matched the release bundle.
 
-## Phase 11 · App and interface icons
+## Phase 11 · Public release preparation
+
+### Remaining work
+
+- [ ] Build a universal macOS app and test it on both Apple Silicon and Intel Macs.
+- [ ] Package a DMG with an Applications shortcut and test installation on a clean Mac.
+- [ ] Recheck the dependency audit and resolve or document outstanding risks before release.
+- [ ] Sign with Apple Developer ID, notarize the installer, and verify the downloaded app opens normally.
+- [ ] Create a landing page with screenshots, supported macOS versions, installation instructions, and a download link.
+- [ ] Set up feedback and bug reports, then link them from the app and landing page.
+- [ ] Automate GitHub Releases with version tags, release notes, the verified DMG, and its SHA-256 checksum.
+
+### App and interface icons
 
 The original artwork lives in [app-icon.png](app-icon.png). Tauri generates the desktop icons in `src-tauri/icons/`. To refresh them, run `npm run tauri icon -- app-icon.png` and copy `src-tauri/icons/128x128.png` to `public/local-canvas.png` for the header and favicon.
 
