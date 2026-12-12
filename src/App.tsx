@@ -1,6 +1,11 @@
-import { Excalidraw, MainMenu, WelcomeScreen } from "@excalidraw/excalidraw";
+import {
+  Excalidraw, getNonDeletedElements, hashElementsVersion, loadFromBlob, MainMenu, WelcomeScreen,
+} from "@excalidraw/excalidraw";
+import type {
+  ExcalidrawImperativeAPI, ExcalidrawInitialDataState, LibraryItems,
+} from "@excalidraw/excalidraw/types";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import VaultSidebar from "./VaultSidebar";
 import "@excalidraw/excalidraw/index.css";
 import "./App.css";
@@ -13,19 +18,69 @@ const initialData = {
   },
 };
 
+type Drawing = {
+  vault: string;
+  path: string;
+  data: ExcalidrawInitialDataState;
+};
+
+async function readDrawing(vault: string, path: string): Promise<Drawing> {
+  const contents = await invoke<string>("read_drawing", { vault, path });
+  try {
+    const data = await loadFromBlob(new Blob([contents], { type: "application/json" }), null, null);
+    return {
+      vault,
+      path,
+      data: {
+        ...data,
+        appState: { ...data.appState, theme: initialData.appState.theme },
+        scrollToContent: true,
+      },
+    };
+  } catch {
+    throw new Error(`“${path}” is not a readable Excalidraw drawing.`);
+  }
+}
+
 export default function App() {
   const nativeApp = isTauri();
   const [vault, setVault] = useState<string | null>(null);
   const [vaultBusy, setVaultBusy] = useState(nativeApp);
   const [vaultError, setVaultError] = useState("");
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
+  const [drawingBusy, setDrawingBusy] = useState(false);
+  const [drawingError, setDrawingError] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const editor = useRef<ExcalidrawImperativeAPI | null>(null);
+  const baseline = useRef(hashElementsVersion([]));
+  const library = useRef<LibraryItems>([]);
+  const newDrawingDialog = useRef<HTMLDialogElement>(null);
+  const switchDrawingDialog = useRef<HTMLDialogElement>(null);
+  const resolveSwitch = useRef<((allow: boolean) => void) | null>(null);
+  const activeDrawing = drawing?.vault === vault ? drawing?.path ?? null : null;
 
   useEffect(() => {
     if (!nativeApp) return;
 
     let active = true;
     void invoke<string | null>("restore_vault")
-      .then((path) => { if (active) setVault(path); })
+      .then(async (path) => {
+        if (!active || path === null) return;
+        setVault(path);
+        try {
+          const last = await invoke<string | null>("restore_drawing", { vault: path });
+          if (!active || last === null) return;
+          const restored = await readDrawing(path, last);
+          if (active) {
+            baseline.current = hashElementsVersion(getNonDeletedElements(restored.data.elements ?? []));
+            setDrawing(restored);
+          }
+        } catch (error) {
+          if (active) setDrawingError(String(error));
+        }
+      })
       .catch((error: unknown) => { if (active) setVaultError(String(error)); })
       .finally(() => { if (active) setVaultBusy(false); });
 
@@ -39,11 +94,90 @@ export default function App() {
       if (path !== null) {
         setVault(path);
         setVaultError("");
+        setDrawingError("");
       }
     } catch (error) {
       setVaultError(String(error));
     } finally {
       setVaultBusy(false);
+    }
+  }
+
+  async function canSwitchDrawing() {
+    const api = editor.current;
+    if (api?.getAppState().isLoading) return false;
+    if (!api || hashElementsVersion(api.getSceneElements()) === baseline.current) return true;
+    const dialog = switchDrawingDialog.current;
+    if (!dialog || dialog.open) return false;
+    dialog.showModal();
+    return new Promise<boolean>((resolve) => { resolveSwitch.current = resolve; });
+  }
+
+  function finishSwitch(allow: boolean) {
+    switchDrawingDialog.current?.close();
+    resolveSwitch.current?.(allow);
+    resolveSwitch.current = null;
+  }
+
+  function showDrawing(next: Drawing) {
+    const theme = editor.current?.getAppState().theme ?? initialData.appState.theme;
+    baseline.current = hashElementsVersion(getNonDeletedElements(next.data.elements ?? []));
+    setDrawing({
+      ...next,
+      data: { ...next.data, appState: { ...next.data.appState, theme }, libraryItems: library.current },
+    });
+  }
+
+  async function rememberDrawing(next: Drawing) {
+    try {
+      await invoke("remember_drawing", { vault: next.vault, path: next.path });
+    } catch (error) {
+      setDrawingError(`Could not remember the last drawing. ${String(error)}`);
+    }
+  }
+
+  async function openDrawing(path: string) {
+    if (!vault || vaultBusy || drawingBusy || path === activeDrawing) return;
+    setDrawingBusy(true);
+    setDrawingError("");
+    try {
+      const next = await readDrawing(vault, path);
+      if (!await canSwitchDrawing()) return;
+      showDrawing(next);
+      await rememberDrawing(next);
+    } catch (error) {
+      setDrawingError(String(error));
+    } finally {
+      setDrawingBusy(false);
+    }
+  }
+
+  async function showNewDrawingDialog() {
+    if (!await canSwitchDrawing()) return;
+    setCreateError("");
+    newDrawingDialog.current?.querySelector("form")?.reset();
+    newDrawingDialog.current?.showModal();
+  }
+
+  async function createDrawing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!vault || vaultBusy || drawingBusy) return;
+    const name = new FormData(event.currentTarget).get("drawing-name");
+    if (typeof name !== "string") return;
+    setDrawingBusy(true);
+    setCreateError("");
+    try {
+      const path = await invoke<string>("create_drawing", { vault, name });
+      const next = { vault, path, data: { elements: [], files: {} } };
+      showDrawing(next);
+      setDrawingError("");
+      setRevision((previous) => previous + 1);
+      newDrawingDialog.current?.close();
+      await rememberDrawing(next);
+    } catch (error) {
+      setCreateError(String(error));
+    } finally {
+      setDrawingBusy(false);
     }
   }
 
@@ -63,7 +197,7 @@ export default function App() {
                 {sidebarVisible ? "Hide Files" : "Show Files"}
               </button>
             )}
-            <button type="button" disabled={vaultBusy} onClick={openVault}>
+            <button type="button" disabled={vaultBusy || drawingBusy} onClick={openVault}>
               {vault ? "Change Vault…" : "Open Vault…"}
             </button>
             <span className="vault-path" title={vault ?? undefined} aria-live="polite">
@@ -76,11 +210,26 @@ export default function App() {
         </span>
       </header>
       {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
+      {drawingError && <p className="vault-error" role="alert">{drawingError}</p>}
       <div className="workspace-content">
-        {vault && <VaultSidebar key={vault} vault={vault} visible={sidebarVisible} />}
+        {vault && (
+          <VaultSidebar
+            key={vault}
+            vault={vault}
+            visible={sidebarVisible}
+            activeDrawing={activeDrawing}
+            busy={vaultBusy || drawingBusy}
+            revision={revision}
+            onOpenDrawing={openDrawing}
+            onNewDrawing={showNewDrawingDialog}
+          />
+        )}
         <section className="editor" aria-label="Drawing canvas">
           <Excalidraw
-            initialData={initialData}
+            key={drawing ? JSON.stringify([drawing.vault, drawing.path]) : "untitled"}
+            initialData={drawing?.data ?? initialData}
+            excalidrawAPI={(api) => { editor.current = api; }}
+            onLibraryChange={(items) => { library.current = items; }}
             aiEnabled={false}
             validateEmbeddable={false}
             showDeprecatedFonts
@@ -103,6 +252,35 @@ export default function App() {
           </Excalidraw>
         </section>
       </div>
+      <dialog ref={newDrawingDialog} className="drawing-dialog" aria-labelledby="new-drawing-title"
+        onCancel={(event) => { if (drawingBusy) event.preventDefault(); }}>
+        <h2 id="new-drawing-title">New drawing</h2>
+        <form onSubmit={createDrawing}>
+          <label htmlFor="drawing-name">Drawing name</label>
+          <input id="drawing-name" name="drawing-name" required autoFocus disabled={drawingBusy} />
+          <p>Location: vault root</p>
+          {createError && <p className="vault-error" role="alert">{createError}</p>}
+          <div className="drawing-dialog-actions">
+            <button type="button" disabled={drawingBusy} onClick={() => newDrawingDialog.current?.close()}>
+              Cancel
+            </button>
+            <button type="submit" disabled={drawingBusy}>Create</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog
+        ref={switchDrawingDialog}
+        className="drawing-dialog"
+        aria-labelledby="switch-drawing-title"
+        onCancel={(event) => { event.preventDefault(); finishSwitch(false); }}
+      >
+        <h2 id="switch-drawing-title">Switch drawings?</h2>
+        <p>Export your current edits first if you want to keep them.</p>
+        <div className="drawing-dialog-actions">
+          <button type="button" autoFocus onClick={() => finishSwitch(false)}>Keep editing</button>
+          <button type="button" onClick={() => finishSwitch(true)}>Switch drawing</button>
+        </div>
+      </dialog>
     </main>
   );
 }

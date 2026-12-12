@@ -4,9 +4,9 @@ A simple, offline Mac drawing app: Excalidraw's canvas with Obsidian-style local
 
 ## Current status
 
-Steps 1–5 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. Drawing storage and autosave are still planned. Export drawings before closing or reloading. The app currently uses the template application icon.
+Steps 1–6 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. Export drawing edits before closing or reloading. The app currently uses the template application icon.
 
-The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use **Hide Files** to reclaim canvas space, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Drawing entries are read-only until Phase 6.
+The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use **Hide Files** to reclaim canvas space, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Click a drawing to open it, or use **New drawing** to create a blank file in the vault root. The last drawing reopens on restart, including embedded images.
 
 Phase 3 frontend/native builds and offline asset checks passed. Native interaction checks confirmed rectangle drawing, undo/redo, text rendering (Excalifont and Virgil), local PNG insertion, local library shape creation, shortcut help, and PNG/SVG exports. The cleaned main/tools menus were inspected. The exported PNG was visually checked; the SVG contains embedded font data.
 
@@ -42,7 +42,7 @@ flowchart TD
 
 The Rust bridge opens the native folder picker, validates that the folder is readable, and remembers the path in the app configuration directory. Directory reads are confined to the selected vault, and symbolic links are omitted from the sidebar. [Capability-based filesystem API](https://docs.rs/cap-std/latest/cap_std/fs/struct.Dir.html)
 
-Future bridge operations include reading and writing drawings, creating folders, moving files, and using macOS Trash.
+The bridge can read existing drawings and create blank files without overwriting. Future operations include saving edits, creating folders, moving files, and using macOS Trash.
 
 Example vault:
 
@@ -70,7 +70,7 @@ My Drawings/
 | 9 | Handle failures and export | Errors preserve drawings; conflicts produce copies; PNG/SVG export works. |
 | 10 | Test and package | Intel .app runs from Applications without development services. |
 
-Build these sequentially, keeping a working checkpoint after each task. Steps 1–5 are implemented. Step 6 adds creating and opening drawings.
+Build these sequentially, keeping a working checkpoint after each task. Steps 1–6 are implemented. Step 7 adds autosave.
 
 ## Offline editor implementation
 
@@ -163,6 +163,10 @@ Phase 4 checks passed for the frontend build, offline assets, and native debug b
 
 The frontend build, offline asset check, and native debug bundle passed. The Rust test covered directory sorting, drawing filters, traversal, and links outside the vault. The packaged app verified nested folders, hiding and restoring the sidebar, and disk changes appearing on manual refresh and window refocus. [Tauri window events](https://v2.tauri.app/reference/javascript/api/namespacewindow/)
 
+## Phase 6 verification
+
+The packaged app opened a nested drawing with an embedded image, rejected malformed drawings and duplicate filenames, created a blank drawing, and restored the last drawing after relaunch. Cancelling a drawing switch preserved in-memory edits. Export edits to keep them until autosave is available.
+
 ## Validation plan
 
 Step 1: TypeScript/frontend build, Rust compilation, packaged app launch, and visual inspection of the welcome screen.
@@ -177,4 +181,4 @@ Later steps: offline tools/fonts/shortcuts; image paste and export; standard Exc
 
 ## Handoff
 
-Phase 5 adds the folder sidebar. Step 6 adds creating and opening drawings. Autosave is planned for step 7.
+Phase 6 adds creating and opening drawings. Step 7 adds autosave.

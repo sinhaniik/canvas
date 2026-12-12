@@ -12,10 +12,17 @@ type DirectoryProps = {
   vault: string;
   directory: string;
   refresh: number;
+  activeDrawing: string | null;
+  busy: boolean;
+  onOpenDrawing: (path: string) => void;
 };
 
-function FolderRow({ name, vault, directory, refresh }: DirectoryProps & { name: string }) {
+function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
   const [expanded, setExpanded] = useState(false);
+  const { activeDrawing, directory } = contents;
+  useEffect(() => {
+    if (activeDrawing?.startsWith(`${directory}/`)) setExpanded(true);
+  }, [activeDrawing, directory]);
   return (
     <li>
       <button
@@ -29,12 +36,13 @@ function FolderRow({ name, vault, directory, refresh }: DirectoryProps & { name:
         <span className="vault-icon folder-icon" aria-hidden="true" />
         <span className="vault-row-name">{name}</span>
       </button>
-      {expanded && <DirectoryContents vault={vault} directory={directory} refresh={refresh} />}
+      {expanded && <DirectoryContents {...contents} />}
     </li>
   );
 }
 
-function DirectoryContents({ vault, directory, refresh }: DirectoryProps) {
+function DirectoryContents(props: DirectoryProps) {
+  const { vault, directory, refresh, activeDrawing, busy, onOpenDrawing } = props;
   const [entries, setEntries] = useState<VaultEntry[] | null>(null);
   const [error, setError] = useState("");
 
@@ -62,34 +70,50 @@ function DirectoryContents({ vault, directory, refresh }: DirectoryProps) {
       <div className="vault-empty">
         <span className="vault-icon folder-icon" aria-hidden="true" />
         <p>No folders or drawings yet</p>
-        {!directory && <p>Add an .excalidraw file to this vault to see it here.</p>}
+        {!directory && <p>Create a drawing or add an .excalidraw file to this vault.</p>}
       </div>
     );
   }
 
   return (
     <ul className="vault-tree" role="list">
-      {entries.map(({ name, directory: isDirectory }) => (
-        isDirectory ? (
+      {entries.map(({ name, directory: isDirectory }) => {
+        const path = directory ? `${directory}/${name}` : name;
+        return isDirectory ? (
           <FolderRow
+            {...props}
             key={name}
             name={name}
-            vault={vault}
-            directory={directory ? `${directory}/${name}` : name}
-            refresh={refresh}
+            directory={path}
           />
         ) : (
-          <li key={name} className="vault-row vault-drawing" title={name}>
-            <span className="vault-icon drawing-icon" aria-hidden="true" />
-            <span className="vault-row-name">{name}</span>
+          <li key={name}>
+            <button
+              type="button"
+              className="vault-row vault-drawing"
+              aria-current={path === activeDrawing ? "true" : undefined}
+              title={name}
+              disabled={busy}
+              onClick={() => onOpenDrawing(path)}
+            >
+              <span className="vault-icon drawing-icon" aria-hidden="true" />
+              <span className="vault-row-name">{name}</span>
+            </button>
           </li>
-        )
-      ))}
+        );
+      })}
     </ul>
   );
 }
 
-export default function VaultSidebar({ vault, visible }: { vault: string; visible: boolean }) {
+type SidebarProps = Pick<DirectoryProps, "vault" | "activeDrawing" | "busy" | "onOpenDrawing"> & {
+  visible: boolean;
+  revision: number;
+  onNewDrawing: () => void;
+};
+
+export default function VaultSidebar({ visible, revision, onNewDrawing, ...tree }: SidebarProps) {
+  const { vault, busy } = tree;
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
@@ -109,12 +133,15 @@ export default function VaultSidebar({ vault, visible }: { vault: string; visibl
           <span className="vault-icon folder-icon" aria-hidden="true" />
           <span className="vault-row-name">{vault.split("/").filter(Boolean).pop() ?? "/"}</span>
         </h2>
+        <button type="button" aria-label="New drawing" title="New drawing" disabled={busy} onClick={onNewDrawing}>
+          <span aria-hidden="true">+</span>
+        </button>
         <button type="button" aria-label="Refresh vault files" title="Refresh vault files" onClick={() => setRefresh((previous) => previous + 1)}>
           <span aria-hidden="true">↻</span>
         </button>
       </div>
       <div className="vault-tree-scroll">
-        <DirectoryContents vault={vault} directory="" refresh={refresh} />
+        <DirectoryContents {...tree} directory="" refresh={refresh + revision} />
       </div>
     </aside>
   );
