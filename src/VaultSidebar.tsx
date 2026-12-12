@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
+import OrganizeDialog, { type Item, type Organize } from "./OrganizeDialog";
 
 type VaultEntry = {
   name: string;
@@ -15,7 +16,15 @@ type DirectoryProps = {
   activeDrawing: string | null;
   busy: boolean;
   onOpenDrawing: (path: string) => void;
+  onManage: (item: Item) => void;
 };
+
+function Actions({ item, tree }: { item: Item; tree: DirectoryProps }) {
+  return (
+    <button className="item-actions" disabled={tree.busy} title="File actions"
+      aria-label={`Actions for ${item.path}`} onClick={() => tree.onManage(item)}>⋯</button>
+  );
+}
 
 function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -24,7 +33,7 @@ function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
     if (activeDrawing?.startsWith(`${directory}/`)) setExpanded(true);
   }, [activeDrawing, directory]);
   return (
-    <li>
+    <li className="vault-item">
       <button
         type="button"
         className="vault-row vault-folder"
@@ -36,6 +45,7 @@ function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
         <span className="vault-icon folder-icon" aria-hidden="true" />
         <span className="vault-row-name">{name}</span>
       </button>
+      <Actions item={{ path: directory, directory: true }} tree={contents} />
       {expanded && <DirectoryContents {...contents} />}
     </li>
   );
@@ -87,7 +97,7 @@ function DirectoryContents(props: DirectoryProps) {
             directory={path}
           />
         ) : (
-          <li key={name}>
+          <li key={name} className="vault-item">
             <button
               type="button"
               className="vault-row vault-drawing"
@@ -99,6 +109,7 @@ function DirectoryContents(props: DirectoryProps) {
               <span className="vault-icon drawing-icon" aria-hidden="true" />
               <span className="vault-row-name">{name}</span>
             </button>
+            <Actions item={{ path, directory: false }} tree={props} />
           </li>
         );
       })}
@@ -110,11 +121,13 @@ type SidebarProps = Pick<DirectoryProps, "vault" | "activeDrawing" | "busy" | "o
   visible: boolean;
   revision: number;
   onNewDrawing: () => void;
+  organize: Organize;
 };
 
-export default function VaultSidebar({ visible, revision, onNewDrawing, ...tree }: SidebarProps) {
+export default function VaultSidebar({ visible, revision, onNewDrawing, organize, ...tree }: SidebarProps) {
   const { vault, busy } = tree;
   const [refresh, setRefresh] = useState(0);
+  const [item, setItem] = useState<Item | null>(null);
 
   useEffect(() => {
     const unlisten = getCurrentWindow().listen(TauriEvent.WINDOW_FOCUS, () => {
@@ -133,6 +146,10 @@ export default function VaultSidebar({ visible, revision, onNewDrawing, ...tree 
           <span className="vault-icon folder-icon" aria-hidden="true" />
           <span className="vault-row-name">{vault.split("/").filter(Boolean).pop() ?? "/"}</span>
         </h2>
+        <button type="button" aria-label="New folder" title="New folder" disabled={busy}
+          onClick={() => setItem({ path: "", directory: true })}>
+          <span className="vault-icon folder-icon" aria-hidden="true" />
+        </button>
         <button type="button" aria-label="New drawing" title="New drawing" disabled={busy} onClick={onNewDrawing}>
           <span aria-hidden="true">+</span>
         </button>
@@ -141,8 +158,9 @@ export default function VaultSidebar({ visible, revision, onNewDrawing, ...tree 
         </button>
       </div>
       <div className="vault-tree-scroll">
-        <DirectoryContents {...tree} directory="" refresh={refresh + revision} />
+        <DirectoryContents {...tree} onManage={setItem} directory="" refresh={refresh + revision} />
       </div>
+      {item && <OrganizeDialog vault={vault} item={item} organize={organize} close={() => setItem(null)} />}
     </aside>
   );
 }

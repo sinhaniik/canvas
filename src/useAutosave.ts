@@ -27,7 +27,12 @@ function signature(elements: readonly ExcalidrawElement[], state: Partial<AppSta
   ]);
 }
 
-export function useAutosave(editor: RefObject<ExcalidrawImperativeAPI | null>) {
+type SaveResult = { revision: string; conflict: string | null };
+
+export function useAutosave(
+  editor: RefObject<ExcalidrawImperativeAPI | null>,
+  onConflict: (target: SaveTarget) => Promise<void>,
+) {
   const active = useRef<SaveSession | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ label: "" });
 
@@ -64,11 +69,16 @@ export function useAutosave(editor: RefObject<ExcalidrawImperativeAPI | null>) {
     const operation = Promise.resolve().then(async () => {
       try {
         const contents = serializeAsJSON(scene.elements, scene.state, scene.files, "local");
-        session.revision = await invoke<string>("save_drawing", {
+        const result = await invoke<SaveResult>("save_drawing", {
           vault: session.vault, path: session.path, expectedRevision: session.revision, contents,
         });
+        session.revision = result.revision;
         session.saved = scene.signature;
         if (active.current === session) {
+          if (result.conflict) {
+            session.path = result.conflict;
+            await onConflict({ vault: session.vault, path: session.path, revision: session.revision });
+          }
           setStatus({ label: snapshot()?.signature === session.saved ? "Saved" : "Unsaved changes" });
         }
         return true;
@@ -115,5 +125,9 @@ export function useAutosave(editor: RefObject<ExcalidrawImperativeAPI | null>) {
 
   useEffect(() => () => { if (active.current) clearTimer(active.current); }, []);
 
-  return { status, activate, observe, flush };
+  function retarget(path: string) {
+    if (active.current) active.current.path = path;
+  }
+
+  return { status, activate, observe, flush, retarget, currentPath: () => active.current?.path };
 }

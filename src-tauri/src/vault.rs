@@ -232,6 +232,7 @@ pub async fn read_drawing(app: AppHandle, vault: String, path: PathBuf) -> Resul
     let root = open_drawing_vault(&app, &vault)?;
     let contents = open_drawing_file(&root, &path)
         .map_err(|error| format!("Could not open “{}”: {error}", path.display()))?;
+    validate_scene(&contents)?;
     Ok(DrawingFile { revision: content_revision(&contents), contents })
 }
 
@@ -256,40 +257,66 @@ fn validate_scene(contents: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct SaveResult {
+    revision: String,
+    conflict: Option<PathBuf>,
+}
+
+fn publish_conflict(directory: &Dir, path: &Path, temporary: &str) -> io::Result<PathBuf> {
+    let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or("Drawing");
+    let stem = &stem[..stem.floor_char_boundary(210)];
+    for number in 1.. {
+        let name = format!("{stem} (conflict {number}).excalidraw");
+        match rustix::fs::renameat_with(
+            directory, temporary, directory, &name, rustix::fs::RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => return Ok(path.with_file_name(name)),
+            Err(rustix::io::Errno::EXIST) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    unreachable!()
+}
+
 fn save_drawing_file(
     root: &Dir,
     path: &Path,
     expected_revision: &str,
     contents: &str,
-) -> Result<String, String> {
+) -> Result<SaveResult, String> {
     validate_drawing(path)?;
     validate_scene(contents)?;
     let name = path.file_name().ok_or("The drawing has no filename.")?;
-    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty());
-    let directory = match parent {
-        Some(parent) => root.open_dir(parent),
-        None => root.try_clone(),
-    }
-    .map_err(|error| format!("Could not open the drawing folder: {error}"))?;
-    let current_revision = || -> Result<String, String> {
-        open_drawing_file(&directory, Path::new(name))
-            .map(|current| content_revision(&current))
-            .map_err(|error| format!("Could not verify the drawing on disk: {error}"))
+    let directory = folder(root, path.parent().ok_or("Missing drawing folder.")?)?;
+    let disk_revision = || -> Result<Option<String>, String> {
+        match directory.symlink_metadata(name) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Err("The drawing is no longer a regular file.".into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("Could not check the drawing: {error}")),
+        }
+        directory.read(name)
+            .map(|bytes| Some(hex::encode(Sha256::digest(bytes))))
+            .map_err(|error| format!("Could not verify the drawing: {error}"))
     };
-    let conflict = "The drawing changed on disk. Export your edits to a separate file.";
-    if current_revision()? != expected_revision {
-        return Err(conflict.into());
-    }
     let revision = content_revision(contents);
-    if revision == expected_revision {
-        return Ok(revision);
+    let disk = disk_revision()?;
+    if disk.as_ref() == Some(&revision) {
+        return Ok(SaveResult { revision, conflict: None });
     }
-    let permissions = directory.symlink_metadata(name)
-        .map_err(|error| format!("Could not read drawing permissions: {error}"))?
-        .permissions();
-    if permissions.readonly() {
-        return Err("The drawing is read-only.".into());
-    }
+    let changed = disk.as_deref() != Some(expected_revision);
+    let permissions = if changed {
+        None
+    } else {
+        let permissions = directory.symlink_metadata(name)
+            .map_err(|error| format!("Could not read drawing permissions: {error}"))?
+            .permissions();
+        if permissions.readonly() {
+            return Err("The drawing is read-only. Export your edits or retry after restoring access.".into());
+        }
+        Some(permissions)
+    };
 
     let sequence = SAVE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let temporary = format!(".local-canvas-save-{}-{sequence}.tmp", std::process::id());
@@ -300,16 +327,20 @@ fn save_drawing_file(
     let recovery = |error: &dyn std::fmt::Display| {
         format!("{error} A temporary file was retained as “{temporary}”.")
     };
-    file.set_permissions(permissions)
-        .and_then(|_| file.write_all(contents.as_bytes()))
+    if let Some(permissions) = permissions {
+        file.set_permissions(permissions).map_err(|error| recovery(&error))?;
+    }
+    file.write_all(contents.as_bytes())
         .and_then(|_| file.sync_all())
         .map_err(|error| recovery(&error))?;
     drop(file);
-    if current_revision().map_err(|error| recovery(&error))? != expected_revision {
-        return Err(recovery(&conflict));
-    }
-    directory.rename(&temporary, &directory, name).map_err(|error| recovery(&error))?;
-    Ok(revision)
+    let conflict = if changed || disk_revision().map_err(|e| recovery(&e))? != disk {
+        Some(publish_conflict(&directory, path, &temporary).map_err(|e| recovery(&e))?)
+    } else {
+        directory.rename(&temporary, &directory, name).map_err(|error| recovery(&error))?;
+        None
+    };
+    Ok(SaveResult { revision, conflict })
 }
 
 #[tauri::command]
@@ -319,7 +350,7 @@ pub async fn save_drawing(
     path: PathBuf,
     expected_revision: String,
     contents: String,
-) -> Result<String, String> {
+) -> Result<SaveResult, String> {
     let _write = DRAWING_WRITE.lock().map_err(|_| "Could not lock drawing saves.")?;
     let root = open_drawing_vault(&app, &vault)?;
     save_drawing_file(&root, &path, &expected_revision, &contents)
@@ -339,7 +370,9 @@ struct LastDrawing {
 #[tauri::command]
 pub async fn remember_drawing(app: AppHandle, vault: String, path: String) -> Result<(), String> {
     current_vault(&app, &vault)?;
-    validate_drawing(Path::new(&path))?;
+    if !path.is_empty() {
+        validate_drawing(Path::new(&path))?;
+    }
     write_setting(
         &settings_path(&app, "drawing.json")?,
         &LastDrawing { vault, path },
@@ -356,7 +389,115 @@ pub async fn restore_drawing(app: AppHandle, vault: String) -> Result<Option<Str
     };
     let drawing: LastDrawing = serde_json::from_slice(&data)
         .map_err(|error| format!("Could not read the last drawing: {error}"))?;
-    Ok((drawing.vault == vault).then_some(drawing.path))
+    Ok((drawing.vault == vault && !drawing.path.is_empty()).then_some(drawing.path))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Operation {
+    Folder { parent: PathBuf, name: String },
+    Rename { name: String },
+    Move { parent: PathBuf },
+    Trash,
+}
+
+fn folder(root: &Dir, path: &Path) -> Result<Dir, String> {
+    let mut current = root.try_clone().map_err(|e| e.to_string())?;
+    for part in path.components() {
+        let Component::Normal(name) = part else {
+            return Err("Choose a folder within this vault.".into());
+        };
+        if !current.symlink_metadata(name).map_err(|e| e.to_string())?.is_dir() {
+            return Err("Choose a regular folder inside the vault.".into());
+        }
+        current = current.open_dir(name).map_err(|e| e.to_string())?;
+    }
+    Ok(current)
+}
+
+fn item_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if matches!(name, "" | "." | "..") || name.contains(['/', '\\', '\0']) {
+        return Err("Enter a name without path separators.".into());
+    }
+    Ok(name)
+}
+
+fn operation_error(error: io::Error) -> String {
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        "An item with that name already exists.".into()
+    } else {
+        error.to_string()
+    }
+}
+
+#[tauri::command]
+pub async fn organize(
+    app: AppHandle,
+    vault: String,
+    path: PathBuf,
+    directory: bool,
+    operation: Operation,
+) -> Result<Option<PathBuf>, String> {
+    let _write = DRAWING_WRITE.lock().map_err(|_| "Could not lock vault operations.")?;
+    let root = open_drawing_vault(&app, &vault)?;
+    if let Operation::Folder { parent, name } = &operation {
+        let name = item_name(name)?;
+        folder(&root, parent)?.create_dir(name).map_err(operation_error)?;
+        return Ok(Some(parent.join(name)));
+    }
+    let parent = path.parent().ok_or("Select a vault item.")?;
+    let name = path.file_name().ok_or("Select a vault item.")?;
+    let source = folder(&root, parent)?;
+    let metadata = source.symlink_metadata(name).map_err(|e| e.to_string())?;
+    if !directory {
+        validate_drawing(&path)?;
+    }
+    if (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
+        return Err("This item changed. Refresh the sidebar and try again.".into());
+    }
+    let target = match operation {
+        Operation::Rename { name } => {
+            let mut renamed = item_name(&name)?.to_owned();
+            if !directory && !renamed.to_ascii_lowercase().ends_with(".excalidraw") {
+                renamed.push_str(".excalidraw");
+            }
+            let destination = parent.join(renamed);
+            if !directory {
+                validate_drawing(&destination)?;
+            }
+            destination
+        }
+        Operation::Move { parent } => {
+            if directory && parent.starts_with(&path) {
+                return Err("A folder cannot move inside itself.".into());
+            }
+            parent.join(name)
+        }
+        Operation::Trash => {
+            use objc2_foundation::{NSFileManager, NSURL};
+            let base = Path::new(&vault).canonicalize().map_err(|e| e.to_string())?;
+            let target = base.join(&path).canonicalize().map_err(|e| e.to_string())?;
+            if target == base || !target.starts_with(&base) {
+                return Err("The item is outside the vault.".into());
+            }
+            let url = NSURL::from_file_path(target).ok_or("Invalid Trash path.")?;
+            NSFileManager::defaultManager()
+                .trashItemAtURL_resultingItemURL_error(&url, None)
+                .map_err(|error| error.to_string())?;
+            return Ok(None);
+        }
+        Operation::Folder { .. } => unreachable!(),
+    };
+    if path == target {
+        return Ok(Some(target));
+    }
+    let destination = folder(&root, target.parent().ok_or("Invalid destination.")?)?;
+    rustix::fs::renameat_with(
+        &source, name, &destination, target.file_name().ok_or("Invalid name.")?,
+        rustix::fs::RenameFlags::NOREPLACE,
+    ).map_err(|error| operation_error(error.into()))?;
+    Ok(Some(target))
 }
 
 #[cfg(all(test, unix))]
@@ -367,19 +508,51 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    #[test]
-    fn lists_drawings_and_folders_within_the_vault() -> io::Result<()> {
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
         }
+    }
 
+    fn fixture() -> io::Result<Fixture> {
         let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let directory = std::env::temp_dir().join(format!("localcanvas-vault-{unique}"));
         fs::create_dir(&directory)?;
-        let fixture = Fixture(directory);
+        Ok(Fixture(directory))
+    }
+
+    #[test]
+    fn preserves_external_edits_and_recovers_missing_drawings() -> io::Result<()> {
+        let fixture = fixture()?;
+        let root = Dir::open_ambient_dir(&fixture.0, ambient_authority())?;
+        root.create_dir("Nested")?;
+        let path = Path::new("Nested/Board.excalidraw");
+        let first = Path::new("Nested/Board (conflict 1).excalidraw");
+        root.write(path, "external data")?;
+        root.write(first, "previous conflict")?;
+        let revision = content_revision(EMPTY_DRAWING);
+        let edits = EMPTY_DRAWING.replace("Local Canvas", "local edits");
+        assert!(save_drawing_file(&root, path, &revision, "invalid").is_err());
+        let saved = save_drawing_file(&root, path, &revision, &edits).unwrap();
+        let copy = saved.conflict.unwrap();
+        assert_eq!(copy, Path::new("Nested/Board (conflict 2).excalidraw"));
+        assert_eq!(root.read_to_string(&copy)?, edits);
+        assert_eq!(root.read_to_string(path)?, "external data");
+        assert_eq!(root.read_to_string(first)?, "previous conflict");
+        let next = save_drawing_file(&root, &copy, &saved.revision, EMPTY_DRAWING).unwrap();
+        assert!(next.conflict.is_none());
+        assert_eq!(root.read_to_string(&copy)?, EMPTY_DRAWING);
+        let missing = Path::new("Nested/Missing.excalidraw");
+        let recovered = save_drawing_file(&root, missing, &revision, &edits).unwrap();
+        assert_eq!(root.read_to_string(recovered.conflict.unwrap())?, edits);
+        assert!(!root.exists(missing));
+        Ok(())
+    }
+
+    #[test]
+    fn lists_drawings_and_folders_within_the_vault() -> io::Result<()> {
+        let fixture = fixture()?;
         let vault = fixture.0.join("Vault");
         let outside = fixture.0.join("Outside");
         fs::create_dir_all(vault.join("Nested Folder"))?;

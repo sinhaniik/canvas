@@ -44,6 +44,7 @@ pub fn run() {
             vault::read_drawing,
             vault::create_drawing,
             vault::save_drawing,
+            vault::organize,
             vault::remember_drawing,
             vault::restore_drawing,
             finish_quit

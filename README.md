@@ -4,11 +4,13 @@ A simple, offline Mac drawing app: Excalidraw's canvas with Obsidian-style local
 
 ## Current status
 
-Steps 1–7 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The app currently uses the template application icon.
+Steps 1–9 are implemented: a Tauri 2 desktop app with React, TypeScript, and the embedded Excalidraw editor. The editor provides drawing tools and shortcuts (including legacy fonts) and starts in the system light/dark theme. The main menu contains only local file operations, canvas controls, search, and shortcut help. AI, web embeds, promotional links, online library browsing/publishing, and generation toolbar entries are removed from the UI. Fonts are copied locally during development and build so the packaged editor can load them. Use **Open Vault…** in the desktop window to choose a local folder. The app remembers the folder across restarts and shows its path in the header. If the saved folder becomes unavailable, choose it again or select another. The app currently uses the template application icon.
 
 The vault sidebar lists folders and `.excalidraw` files. Expand a folder to load its contents, use **Hide Files** to reclaim canvas space, or use **Refresh** to check for disk changes. The sidebar also refreshes when the window regains focus. Click a drawing to open it, or use **New drawing** to create a blank file in the vault root. The last drawing reopens on restart, including embedded images.
 
-Vault drawings autosave after 500 ms idle. Use **Cmd+S** to save immediately. The top bar shows save status. If an external edit prevents saving, the canvas keeps your edits available for export to a separate file. Export untitled canvases to keep them.
+Use the folder button beside the vault name to create a folder. The **⋯** menu on a folder or drawing offers **Rename**, **Move…**, and **Move to Trash…**. Folders also offer **New folder**. In the move picker, browse to the destination and click **Move here**. Moving a folder to Trash includes its contents.
+
+Vault drawings autosave after 500 ms idle. Use **Cmd+S** to save immediately. The top bar shows save status. If the drawing changes externally or disappears while its folder remains available, autosave creates a numbered conflict copy beside the original and continues editing that copy. If saving fails, use **Retry Save** after restoring access or export the drawing before quitting. Export untitled canvases to keep them.
 
 Phase 3 frontend/native builds and offline asset checks passed. Native interaction checks confirmed rectangle drawing, undo/redo, text rendering (Excalifont and Virgil), local PNG insertion, local library shape creation, shortcut help, and PNG/SVG exports. The cleaned main/tools menus were inspected. The exported PNG was visually checked; the SVG contains embedded font data.
 
@@ -44,7 +46,7 @@ flowchart TD
 
 The Rust bridge opens the native folder picker, validates that the folder is readable, and remembers the path in the app configuration directory. Directory reads are confined to the selected vault, and symbolic links are omitted from the sidebar. [Capability-based filesystem API](https://docs.rs/cap-std/latest/cap_std/fs/struct.Dir.html)
 
-The bridge can read existing drawings, create blank files without overwriting, and atomically save changes. Future operations include creating folders, moving files, and using macOS Trash.
+The bridge can read existing drawings, create blank files without overwriting, and atomically save changes. The sidebar supports folder creation, renaming, moves within a vault, and macOS Trash.
 
 Example vault:
 
@@ -72,7 +74,7 @@ My Drawings/
 | 9 | Handle failures and export | Errors preserve drawings; conflicts produce copies; PNG/SVG export works. |
 | 10 | Test and package | Intel .app runs from Applications without development services. |
 
-Build these sequentially, keeping a working checkpoint after each task. Steps 1–7 are implemented. Step 8 adds vault organization.
+Build these sequentially, keeping a working checkpoint after each task. Steps 1–9 are implemented. Step 10 covers final testing and packaging.
 
 ## Offline editor implementation
 
@@ -81,7 +83,7 @@ Build these sequentially, keeping a working checkpoint after each task. Steps 1�
 - AI is disabled through the editor API. Embedded web content is rejected through the editor API and native CSP. New browser windows are denied.
 - Four unsupported UI areas use scoped CSS: online library browsing, library publishing, help-page external links, and web/generation tools. This is why Excalidraw is pinned; review those selectors when upgrading. Local library operations and the shortcut reference remain available.
 - Native production CSP permits only local assets, image/font data, blob workers, and Tauri IPC. Development additionally permits the local Vite connection. This is an embedded editor, not a fork; unused upstream code still exists in its package.
-- Local library items are not persisted by this host yet. Export library files if you need to retain them, just as drawings must currently be exported manually.
+- Local library items are not persisted by this host yet. Export library files if you need to retain them.
 
 Run the artifact check after building:
 
@@ -98,7 +100,7 @@ The check compares every packaged font asset against the installed package, reso
 - Write a temporary file, then atomically replace the destination.
 - Keep unsaved edits available after failure; show an error instead of silently losing changes.
 - Never overwrite malformed drawings or an existing rename/move destination.
-- Refresh the folder tree on window focus. Detect external changes before saving and retain unsaved edits in the editor. Automatic conflict copies are planned for Phase 9.
+- Refresh the folder tree on window focus. Check the file revision before replacement and preserve conflicting edits in a separate drawing.
 - Preserve editor shortcuts; intercept Cmd+S for local save. Typing into sidebar inputs must not trigger canvas shortcuts.
 
 ## Development
@@ -173,6 +175,10 @@ The packaged app opened a nested drawing with an embedded image, rejected malfor
 
 The packaged app saved edits after idle, on **Cmd+S**, and before changing drawings, closing the window, or quitting. An external edit remained intact when saving was blocked. The canvas retained its edits and **Retry Save** succeeded after the test fixture was restored. [Tauri app lifecycle](https://v2.tauri.app/develop/plugins/)
 
+## Phase 9 verification
+
+In a test vault, the packaged macOS app preserved an externally edited drawing and an existing conflict copy. It saved new edits to a second conflict copy and reopened that copy after restart. Opening a malformed drawing left the active canvas intact. PNG and SVG exports retained the embedded image. Rust tests also covered recovery when the original file was missing.
+
 ## Validation plan
 
 Step 1: TypeScript/frontend build, Rust compilation, packaged app launch, and visual inspection of the welcome screen.
@@ -187,4 +193,4 @@ Later steps: offline tools/fonts/shortcuts; image paste and export; standard Exc
 
 ## Handoff
 
-Phase 7 adds autosave. Step 8 adds vault organization.
+Phase 9 adds recovery and conflict copies. Step 10 covers final testing and packaging.

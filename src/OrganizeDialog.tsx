@@ -1,0 +1,114 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useRef, useState } from "react";
+
+export type Item = { path: string; directory: boolean };
+export type Operation =
+  | { kind: "folder"; parent: string; name: string }
+  | { kind: "rename"; name: string }
+  | { kind: "move"; parent: string }
+  | { kind: "trash" };
+
+export type Organize = (item: Item, operation: Operation) => Promise<void>;
+
+type Props = {
+  vault: string;
+  item: Item;
+  organize: Organize;
+  close: () => void;
+};
+
+function parentOf(path: string) {
+  return path.substring(0, path.lastIndexOf("/"));
+}
+
+const labels = { folder: "New folder", rename: "Rename", move: "Move", trash: "Move to Trash" };
+
+export default function OrganizeDialog({ vault, item, organize, close }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<Operation["kind"] | null>(item.path ? null : "folder");
+  const [parent, setParent] = useState("");
+  const [folders, setFolders] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = item.path.split("/").pop() ?? "";
+
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    if (kind !== "move") return;
+    let active = true;
+    setFolders(null);
+    setError("");
+    void invoke<{ directory: boolean; name: string }[]>("list_vault_directory", { vault, directory: parent })
+      .then((entries) => {
+        if (active) setFolders(entries.filter((entry) => entry.directory).map((entry) => entry.name));
+      })
+      .catch((failure: unknown) => { if (active) setError(String(failure)); });
+    return () => { active = false; };
+  }, [kind, parent, vault]);
+
+  async function submit(operation: Operation) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await organize(item, operation);
+      close();
+    } catch (failure) {
+      setError(String(failure));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} className="drawing-dialog organize" aria-labelledby="organize-title"
+      onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
+      <h2 id="organize-title">{kind ? labels[kind] : name}</h2>
+      {kind && <p>{kind === "folder" ? item.path || "Vault root" : item.path}</p>}
+      {!kind && (
+        <div className="organize-options">
+          {item.directory && <button onClick={() => setKind("folder")}>New folder</button>}
+          <button onClick={() => setKind("rename")}>Rename</button>
+          <button onClick={() => setKind("move")}>Move…</button>
+          <button onClick={() => setKind("trash")}>Move to Trash…</button>
+        </div>
+      )}
+      {(kind === "folder" || kind === "rename") && (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get("name"));
+          void submit(kind === "folder"
+            ? { kind, parent: item.path, name: value }
+            : { kind, name: value });
+        }}>
+          <input name="name" aria-label="Name" autoFocus required disabled={busy}
+            defaultValue={kind === "rename" ? name : ""} onFocus={(event) => event.target.select()} />
+          <button disabled={busy}>{kind === "folder" ? "Create" : "Rename"}</button>
+        </form>
+      )}
+      {kind === "move" && (
+        <>
+          <p>Destination · {parent || "Vault root"}</p>
+          <div className="organize-options">
+            {parent && <button disabled={busy} onClick={() => setParent(parentOf(parent))}>↑ Parent folder</button>}
+            {folders?.map((folder) => {
+              const path = parent ? `${parent}/${folder}` : folder;
+              return path !== item.path && (
+                <button key={path} disabled={busy} onClick={() => setParent(path)}>{folder} ›</button>
+              );
+            })}
+          </div>
+          <button disabled={busy || !folders || parent === parentOf(item.path)}
+            onClick={() => void submit({ kind, parent })}>Move here</button>
+        </>
+      )}
+      {kind === "trash" && (
+        <>
+          <p>{item.directory ? "Move this folder and all its contents to macOS Trash?" : "Move this drawing to macOS Trash?"}</p>
+          <button disabled={busy} onClick={() => void submit({ kind })}>Move to Trash</button>
+        </>
+      )}
+      {error && <p role="alert" className="vault-error">{error}</p>}
+      <button disabled={busy} onClick={close}>Cancel</button>
+    </dialog>
+  );
+}

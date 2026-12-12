@@ -40,6 +40,16 @@ html, body, #root { height: 100%; }
   overflow-wrap: anywhere;
 }
 .save-notice { color: #62605c; }
+.conflict-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: #dbab4326;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .workspace-content { display: flex; flex: 1; min-height: 0; }
 .editor { flex: 1; min-width: 0; }
 .vault-sidebar {
@@ -193,3 +203,26 @@ html, body, #root { height: 100%; }
 .excalidraw .App-toolbar__extra-tools-dropdown .dropdown-menu-container > div[style] {
   display: none !important;
 }
+
+.vault-item { position: relative; }
+.vault-item > .vault-row { padding-right: 26px; }
+.item-actions {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--tree-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.item-actions:hover, .item-actions:focus-visible { background: var(--tree-hover); }
+.organize { overflow-wrap: anywhere; }
+.organize[open], .organize-options { display: grid; gap: 8px; }
+.organize h2 { margin: 0; }
+.organize-options { max-height: 35vh; overflow: auto; }
+.organize button { padding: 5px 10px; }
+.organize-options button { text-align: left; overflow-wrap: anywhere; }

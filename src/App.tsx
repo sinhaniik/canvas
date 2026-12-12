@@ -8,6 +8,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import VaultSidebar from "./VaultSidebar";
+import type { Organize } from "./OrganizeDialog";
 import { useAutosave } from "./useAutosave";
 import "@excalidraw/excalidraw/index.css";
 import "./App.css";
@@ -55,6 +56,7 @@ export default function App() {
   const [vaultError, setVaultError] = useState("");
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
   const [drawingBusy, setDrawingBusy] = useState(false);
   const [drawingError, setDrawingError] = useState("");
   const [createError, setCreateError] = useState("");
@@ -67,7 +69,13 @@ export default function App() {
   const switchDrawingDialog = useRef<HTMLDialogElement>(null);
   const resolveSwitch = useRef<((allow: boolean) => void) | null>(null);
   const activeDrawing = drawing?.vault === vault ? drawing?.path ?? null : null;
-  const autosave = useAutosave(editor);
+  const [conflict, setConflict] = useState("");
+  const autosave = useAutosave(editor, async (target) => {
+    setDrawing((current) => current && { ...current, ...target });
+    setRevision((previous) => previous + 1);
+    setConflict(target.path);
+    await rememberDrawing(target);
+  });
   const quitInProgress = useRef(false);
   const requestQuit = useRef<() => void>(() => {});
   const saveNow = useRef<() => void>(() => {});
@@ -108,6 +116,7 @@ export default function App() {
       const path = await invoke<string | null>("choose_vault");
       if (path !== null) {
         if (path !== vault && activeDrawing) {
+          setConflict("");
           autosave.activate(null);
           baseline.current = hashElementsVersion([]);
           editor.current = null;
@@ -151,13 +160,14 @@ export default function App() {
     baseline.current = hashElementsVersion(getNonDeletedElements(next.data.elements ?? []));
     editor.current = null;
     autosave.activate(next, next.data);
+    setEditorKey((previous) => previous + 1);
     setDrawing({
       ...next,
       data: { ...next.data, appState: { ...next.data.appState, theme }, libraryItems: library.current },
     });
   }
 
-  async function rememberDrawing(next: Drawing) {
+  async function rememberDrawing(next: Pick<Drawing, "vault" | "path">) {
     try {
       await invoke("remember_drawing", { vault: next.vault, path: next.path });
     } catch (error) {
@@ -209,6 +219,35 @@ export default function App() {
       setDrawingBusy(false);
     }
   }
+
+  const organize: Organize = async (item, operation) => {
+    if (!vault || drawingBusy || vaultBusy) throw new Error("The vault is busy.");
+    setDrawingBusy(true);
+    try {
+      const affected = operation.kind !== "folder" && activeDrawing &&
+        (activeDrawing === item.path || activeDrawing.startsWith(item.path + "/"));
+      if (affected && !await autosave.flush()) throw new Error("Save the current drawing first.");
+      if (affected && autosave.currentPath() !== activeDrawing) {
+        throw new Error("Your edits moved to a conflict copy. Select the item again.");
+      }
+      const destination = await invoke<string | null>("organize", { vault, ...item, operation });
+      setRevision((previous) => previous + 1);
+      if (!affected || !activeDrawing || !drawing) return;
+      const path = destination ? destination + activeDrawing.slice(item.path.length) : "";
+      if (path) {
+        autosave.retarget(path);
+        setDrawing({ ...drawing, path });
+      } else {
+        autosave.activate(null);
+        baseline.current = hashElementsVersion([]);
+        editor.current = null;
+        setDrawing(null);
+      }
+      await rememberDrawing({ ...drawing, path });
+    } finally {
+      setDrawingBusy(false);
+    }
+  };
 
   async function quit() {
     if (quitInProgress.current || drawingBusy || vaultBusy || newDrawingDialog.current?.open) return;
@@ -282,6 +321,12 @@ export default function App() {
       </header>
       {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
       {drawingError && <p className="vault-error" role="alert">{drawingError}</p>}
+      {conflict && (
+        <div className="conflict-notice" role="status">
+          <span>The original changed or moved. Your edits were saved to “{conflict}”.</span>
+          <button type="button" onClick={() => setConflict("")}>Dismiss</button>
+        </div>
+      )}
       {autosave.status.error && (
         <p className="vault-error" role="alert">
           {autosave.status.error} <button type="button" onClick={saveNow.current}>Retry Save</button>
@@ -298,11 +343,12 @@ export default function App() {
             revision={revision}
             onOpenDrawing={openDrawing}
             onNewDrawing={showNewDrawingDialog}
+            organize={organize}
           />
         )}
         <section className="editor" aria-label="Drawing canvas" inert={vaultBusy || drawingBusy}>
           <Excalidraw
-            key={drawing ? JSON.stringify([drawing.vault, drawing.path]) : "untitled"}
+            key={drawing ? editorKey : "untitled"}
             initialData={drawing?.data ?? initialData}
             excalidrawAPI={(api) => { editor.current = api; }}
             onChange={(elements, state, files) => autosave.observe(drawing, elements, state, files)}
