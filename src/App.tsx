@@ -66,6 +66,7 @@ export default function App() {
   const editor = useRef<ExcalidrawImperativeAPI | null>(null);
   const baseline = useRef(hashElementsVersion([]));
   const library = useRef<LibraryItems>([]);
+  const [drawingParent, setDrawingParent] = useState("");
   const newDrawingDialog = useRef<HTMLDialogElement>(null);
   const switchDrawingDialog = useRef<HTMLDialogElement>(null);
   const resolveSwitch = useRef<((allow: boolean) => void) | null>(null);
@@ -192,9 +193,10 @@ export default function App() {
     }
   }
 
-  async function showNewDrawingDialog() {
+  async function showNewDrawingDialog(parent: string) {
     if (!await canSwitchDrawing()) return;
     setCreateError("");
+    setDrawingParent(parent);
     newDrawingDialog.current?.querySelector("form")?.reset();
     newDrawingDialog.current?.showModal();
   }
@@ -207,7 +209,7 @@ export default function App() {
     setDrawingBusy(true);
     setCreateError("");
     try {
-      const created = await invoke<{ path: string; revision: string }>("create_drawing", { vault, name });
+      const created = await invoke<{ path: string; revision: string }>("create_drawing", { vault, parent: drawingParent, name });
       const next = { vault, ...created, data: { elements: [], files: {} } };
       showDrawing(next);
       setDrawingError("");
@@ -233,7 +235,7 @@ export default function App() {
       }
       const destination = await invoke<string | null>("organize", { vault, ...item, operation });
       setRevision((previous) => previous + 1);
-      if (!affected || !activeDrawing || !drawing) return;
+      if (!affected || !activeDrawing || !drawing) return destination;
       const path = destination ? destination + activeDrawing.slice(item.path.length) : "";
       if (path) {
         autosave.retarget(path);
@@ -245,6 +247,7 @@ export default function App() {
         setDrawing(null);
       }
       await rememberDrawing({ ...drawing, path });
+      return destination;
     } finally {
       setDrawingBusy(false);
     }
@@ -385,11 +388,11 @@ export default function App() {
       </div>
       <dialog ref={newDrawingDialog} className="drawing-dialog" aria-labelledby="new-drawing-title"
         onCancel={(event) => { if (drawingBusy) event.preventDefault(); }}>
-        <h2 id="new-drawing-title">New drawing</h2>
+        <h2 id="new-drawing-title">New file</h2>
         <form onSubmit={createDrawing}>
-          <label htmlFor="drawing-name">Drawing name</label>
+          <label htmlFor="drawing-name">Drawing name (.excalidraw)</label>
           <input id="drawing-name" name="drawing-name" required autoFocus disabled={drawingBusy} />
-          <p>Location: vault root</p>
+          <p>Location · {drawingParent || "Vault root"}</p>
           {createError && <p className="vault-error" role="alert">{createError}</p>}
           <div className="drawing-dialog-actions">
             <button type="button" disabled={drawingBusy} onClick={() => newDrawingDialog.current?.close()}>

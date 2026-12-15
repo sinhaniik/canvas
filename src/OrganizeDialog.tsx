@@ -1,4 +1,4 @@
-import { ArrowUp, Folder, FolderInput, FolderPlus, Pencil, Trash2 } from "lucide-react";
+import { ArrowUp, FilePlus2, Folder, FolderInput, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,12 +9,13 @@ export type Operation =
   | { kind: "move"; parent: string }
   | { kind: "trash" };
 
-export type Organize = (item: Item, operation: Operation) => Promise<void>;
+export type Organize = (item: Item, operation: Operation) => Promise<string | null>;
 
 type Props = {
   vault: string;
   item: Item;
   organize: Organize;
+  newFile: () => void;
   close: () => void;
 };
 
@@ -24,7 +25,7 @@ function parentOf(path: string) {
 
 const labels = { folder: "New folder", rename: "Rename", move: "Move", trash: "Move to Trash" };
 
-export default function OrganizeDialog({ vault, item, organize, close }: Props) {
+export default function OrganizeDialog({ vault, item, organize, newFile, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [kind, setKind] = useState<Operation["kind"] | null>(item.path ? null : "folder");
   const [parent, setParent] = useState("");
@@ -72,6 +73,7 @@ export default function OrganizeDialog({ vault, item, organize, close }: Props) 
       </header>
       {!kind && (
         <div className="organize-options">
+          {item.directory && <button onClick={newFile}><FilePlus2 aria-hidden="true" />New file</button>}
           {item.directory && <button onClick={() => setKind("folder")}><FolderPlus aria-hidden="true" />New folder</button>}
           <button onClick={() => setKind("rename")}><Pencil aria-hidden="true" />Rename</button>
           <button onClick={() => setKind("move")}><FolderInput aria-hidden="true" />Move…</button>

@@ -288,3 +288,30 @@ html, body, #root { height: 100%; }
 .organize-options button:hover { background: #8882; }
 .organize-options .lucide { color: var(--accent); }
 .organize-options .lucide-trash-2 { color: #de6358; }
+
+.vault-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 8px 4px;
+}
+.vault-create button {
+  display: flex;
+  flex: 1 0 auto;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 6px;
+  border: 1px solid var(--tree-border);
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  cursor: pointer;
+}
+.vault-create .lucide { color: var(--tree-accent); }
+.vault-create button:hover { background: var(--tree-hover); }
+.vault-create button:disabled { opacity: .5; cursor: default; }
+.drawing-dialog p { overflow-wrap: anywhere; }

@@ -243,8 +243,18 @@ pub struct CreatedDrawing {
 }
 
 #[tauri::command]
-pub async fn create_drawing(app: AppHandle, vault: String, name: String) -> Result<CreatedDrawing, String> {
-    let path = create_drawing_file(&open_drawing_vault(&app, &vault)?, &name)?;
+pub async fn create_drawing(
+    app: AppHandle, vault: String, parent: PathBuf, name: String,
+) -> Result<CreatedDrawing, String> {
+    let _write = DRAWING_WRITE.lock().map_err(|_| "Could not lock vault operations.")?;
+    let root = open_drawing_vault(&app, &vault)?;
+    create_in_folder(&root, &parent, &name)
+}
+
+fn create_in_folder(root: &Dir, parent: &Path, name: &str) -> Result<CreatedDrawing, String> {
+    let directory = folder(root, parent)?;
+    let filename = create_drawing_file(&directory, name)?;
+    let path = parent.join(filename).to_string_lossy().into_owned();
     Ok(CreatedDrawing { path, revision: content_revision(EMPTY_DRAWING) })
 }
 
@@ -441,6 +451,12 @@ pub async fn organize(
 ) -> Result<Option<PathBuf>, String> {
     let _write = DRAWING_WRITE.lock().map_err(|_| "Could not lock vault operations.")?;
     let root = open_drawing_vault(&app, &vault)?;
+    organize_item(&root, &vault, path, directory, operation)
+}
+
+fn organize_item(
+    root: &Dir, vault: &str, path: PathBuf, directory: bool, operation: Operation,
+) -> Result<Option<PathBuf>, String> {
     if let Operation::Folder { parent, name } = &operation {
         let name = item_name(name)?;
         folder(&root, parent)?.create_dir(name).map_err(operation_error)?;
@@ -524,6 +540,32 @@ mod tests {
         ));
         fs::create_dir(&directory)?;
         Ok(Fixture(directory))
+    }
+
+    #[test]
+    fn nested_items_can_be_created_edited_renamed_and_moved() -> io::Result<()> {
+        let fixture = fixture()?;
+        let root = Dir::open_ambient_dir(&fixture.0, ambient_authority())?;
+        let apply = |path: &str, directory, operation| {
+            organize_item(&root, fixture.0.to_str().unwrap(), path.into(), directory, operation)
+        };
+        for (parent, name) in [("", "Design"), ("Design", "Ideas")] {
+            apply(parent, true, Operation::Folder { parent: parent.into(), name: name.into() }).unwrap();
+        }
+        let parent = Path::new("Design/Ideas");
+        let board = create_in_folder(&root, parent, "Draft").unwrap();
+        assert_eq!(board.path, "Design/Ideas/Draft.excalidraw");
+        assert!(create_in_folder(&root, parent, "Draft").is_err());
+        assert!(create_in_folder(&root, Path::new("../"), "Outside").is_err());
+        let edited = format!("{EMPTY_DRAWING}\n");
+        save_drawing_file(&root, Path::new(&board.path), &board.revision, &edited).unwrap();
+        apply(&board.path, false, Operation::Rename { name: "Board".into() }).unwrap();
+        apply("Design/Ideas", true, Operation::Rename { name: "Work".into() }).unwrap();
+        assert!(apply("Design", true, Operation::Move { parent: "Design/Work".into() }).is_err());
+        apply("Design/Work", true, Operation::Move { parent: "".into() }).unwrap();
+        apply("Work/Board.excalidraw", false, Operation::Move { parent: "Design".into() }).unwrap();
+        assert_eq!(root.read_to_string("Design/Board.excalidraw")?, edited);
+        Ok(())
     }
 
     #[test]

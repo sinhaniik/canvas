@@ -15,6 +15,7 @@ type DirectoryProps = {
   directory: string;
   refresh: number;
   activeDrawing: string | null;
+  reveal: { path: string } | null;
   busy: boolean;
   onOpenDrawing: (path: string) => void;
   onManage: (item: Item) => void;
@@ -29,7 +30,10 @@ function Actions({ item, tree }: { item: Item; tree: DirectoryProps }) {
 
 function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
   const [expanded, setExpanded] = useState(false);
-  const { activeDrawing, directory } = contents;
+  const { activeDrawing, directory, reveal } = contents;
+  useEffect(() => {
+    if (reveal?.path.startsWith(directory + "/")) setExpanded(true);
+  }, [reveal, directory]);
   useEffect(() => {
     if (activeDrawing?.startsWith(`${directory}/`)) setExpanded(true);
   }, [activeDrawing, directory]);
@@ -40,6 +44,10 @@ function FolderRow({ name, ...contents }: DirectoryProps & { name: string }) {
         className="vault-row vault-folder"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          if (!contents.busy) contents.onManage({ path: directory, directory: true });
+        }}
         title={name}
       >
         <ChevronRight className="vault-chevron" aria-hidden="true" />
@@ -81,7 +89,7 @@ function DirectoryContents(props: DirectoryProps) {
       <div className="vault-empty">
         <FolderOpen aria-hidden="true" />
         <p>No folders or drawings yet</p>
-        {!directory && <p>Create a drawing or add an .excalidraw file to this vault.</p>}
+        {!directory && <p>Choose New file above or add an .excalidraw file to this vault.</p>}
       </div>
     );
   }
@@ -105,6 +113,10 @@ function DirectoryContents(props: DirectoryProps) {
               aria-current={path === activeDrawing ? "true" : undefined}
               title={name}
               disabled={busy}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                if (!busy) props.onManage({ path, directory: false });
+              }}
               onClick={() => onOpenDrawing(path)}
             >
               <PencilLine aria-hidden="true" />
@@ -121,13 +133,14 @@ function DirectoryContents(props: DirectoryProps) {
 type SidebarProps = Pick<DirectoryProps, "vault" | "activeDrawing" | "busy" | "onOpenDrawing"> & {
   visible: boolean;
   revision: number;
-  onNewDrawing: () => void;
+  onNewDrawing: (parent: string) => void;
   organize: Organize;
 };
 
 export default function VaultSidebar({ visible, revision, onNewDrawing, organize, ...tree }: SidebarProps) {
   const { vault, busy } = tree;
   const [refresh, setRefresh] = useState(0);
+  const [reveal, setReveal] = useState<{ path: string } | null>(null);
   const [item, setItem] = useState<Item | null>(null);
 
   useEffect(() => {
@@ -147,21 +160,30 @@ export default function VaultSidebar({ visible, revision, onNewDrawing, organize
           <Layers aria-hidden="true" />
           <span className="vault-row-name">{vault.split("/").filter(Boolean).pop() ?? "/"}</span>
         </h2>
-        <button type="button" aria-label="New folder" title="New folder" disabled={busy}
-          onClick={() => setItem({ path: "", directory: true })}>
-          <FolderPlus aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="New drawing" title="New drawing" disabled={busy} onClick={onNewDrawing}>
-          <FilePlus2 aria-hidden="true" />
-        </button>
         <button type="button" aria-label="Refresh vault files" title="Refresh vault files" onClick={() => setRefresh((previous) => previous + 1)}>
           <RefreshCw aria-hidden="true" />
         </button>
       </div>
-      <div className="vault-tree-scroll">
-        <DirectoryContents {...tree} onManage={setItem} directory="" refresh={refresh + revision} />
+      <div className="vault-create">
+        <button type="button" title="New drawing in vault root" disabled={busy} onClick={() => onNewDrawing("")}>
+          <FilePlus2 aria-hidden="true" />New file
+        </button>
+        <button type="button" title="New folder in vault root" disabled={busy}
+          onClick={() => setItem({ path: "", directory: true })}>
+          <FolderPlus aria-hidden="true" />New folder
+        </button>
       </div>
-      {item && <OrganizeDialog vault={vault} item={item} organize={organize} close={() => setItem(null)} />}
+      <div className="vault-tree-scroll">
+        <DirectoryContents {...tree} reveal={reveal} onManage={setItem} directory="" refresh={refresh + revision} />
+      </div>
+      {item && <OrganizeDialog vault={vault} item={item}
+        newFile={() => { setItem(null); onNewDrawing(item.path); }}
+        organize={async (target, operation) => {
+          const path = await organize(target, operation);
+          if (path) setReveal({ path });
+          return path;
+        }}
+        close={() => setItem(null)} />}
     </aside>
   );
 }
